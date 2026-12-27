@@ -7,6 +7,7 @@ from decoding import decode_gedcom
 
 
 APP_NAME = "Gedcom Viewer"
+APP_VERSION = "1.1.0"
 LINE_PATTERN = re.compile(r"^(\d+)\s+(?:(@[^@\s]+@)\s+)?([A-Za-z0-9_]+)(?:\s(.*))?$")
 # Bei Fließtext gehören führende Leerzeichen zum Inhalt (z. B. "CONC  in Berlin").
 TEXT_TAGS = {"CONC", "CONT", "NOTE", "TEXT"}
@@ -14,6 +15,8 @@ POINTER_PATTERN = re.compile(r"^@[^@\s]+@$")
 SPACED_XREF_PATTERN = re.compile(r"^(0)\s+(@[^@]*\s[^@]*@)\s+([A-Za-z0-9_]+.*)$")
 SPACED_POINTER_PATTERN = re.compile(r"^@[^@#\s][^@]*\s[^@]*@$|^@\s+[^@#\s]+\s*@$")
 GLUED_LEVEL_PATTERN = re.compile(r"^(\d)([A-Z_][A-Z0-9_]{2,}(?:\s.*)?)$")
+# GEDCOM erlaubt 255 Zeichen je Zeile einschließlich Ebene und Kennzeichen.
+MAX_TEXT_LENGTH = 200
 WEB_URL_PATTERN = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
 
 
@@ -136,6 +139,47 @@ def _joined(pointer):
     return "@" + re.sub(r"\s+", "_", pointer.strip("@").strip()) + "@"
 
 
+def note_text(note: GedcomLine) -> str:
+    text = note.value
+    for child in note.children:
+        if child.tag == "CONC":
+            text += child.value
+        elif child.tag == "CONT":
+            text += "\n" + child.value
+    return text.lstrip("\n")
+
+
+def set_note_text(note: GedcomLine, text: str) -> None:
+    """Schreibt den Text neu; andere Angaben zur Notiz (z. B. Quellen) bleiben erhalten."""
+    lines = text.split("\n")
+    if POINTER_PATTERN.match(lines[0].strip()):
+        lines.insert(0, "")  # Sonst würde die Zeile als Verweis auf eine andere Notiz gelesen.
+    parts = []
+    for line in lines:
+        tag = "CONT"
+        while len(line) > MAX_TEXT_LENGTH:
+            # Nicht an Leerzeichen trennen, weil manche Programme sie am Zeilenrand entfernen.
+            cut = next(
+                (i for i in range(MAX_TEXT_LENGTH, 0, -1) if not line[i - 1].isspace() and not line[i].isspace()),
+                MAX_TEXT_LENGTH,
+            )
+            parts.append(GedcomLine(note.level + 1, tag, line[:cut]))
+            line, tag = line[cut:], "CONC"
+        parts.append(GedcomLine(note.level + 1, tag, line))
+    note.value = parts[0].value
+    note.children = parts[1:] + [child for child in note.children if child.tag not in ("CONT", "CONC")]
+
+
+@dataclass
+class EditableNote:
+    text: str
+    # Zeile bei der Person; None steht für eine neue Notiz
+    line: GedcomLine | None = None
+    # Eigener Notiz-Datensatz, auf den die Zeile verweist
+    shared: GedcomLine | None = None
+    other_uses: int = 0
+
+
 @dataclass
 class Person:
     record: GedcomLine
@@ -205,13 +249,7 @@ class Person:
         for note in self.record.all("NOTE"):
             if self.document and POINTER_PATTERN.match(note.value.strip()):
                 note = self.document.note_record(note.value.strip()) or note
-            text = note.value
-            for child in note.children:
-                if child.tag == "CONC":
-                    text += child.value
-                elif child.tag == "CONT":
-                    text += "\n" + child.value
-            text = text.lstrip("\n")
+            text = note_text(note)
             if text:
                 notes.append(text)
         return "\n\n".join(notes)
@@ -456,6 +494,46 @@ class GedcomDocument:
         self._set_child(person.record, "SEX", sex)
         self._set_event(person.record, "BIRT", birth_date, birth_place)
         self._set_event(person.record, "DEAT", death_date, death_place)
+
+    def editable_notes(self, person: Person) -> list[EditableNote]:
+        notes = []
+        for line in person.record.all("NOTE"):
+            pointer = line.value.strip()
+            if not POINTER_PATTERN.match(pointer):
+                notes.append(EditableNote(note_text(line), line))
+                continue
+            shared = self.note_record(pointer)
+            if shared is not None:
+                notes.append(EditableNote(note_text(shared), line, shared, self._count_note_uses(pointer) - 1))
+        return notes
+
+    def _count_note_uses(self, pointer: str) -> int:
+        count, waiting = 0, list(self.records)
+        while waiting:
+            line = waiting.pop()
+            count += line.tag == "NOTE" and line.value.strip() == pointer
+            waiting.extend(line.children)
+        return count
+
+    def update_note(self, person: Person, note: EditableNote, text: str) -> None:
+        """Ändert eine Notiz, legt sie neu an oder entfernt sie bei leerem Text von der Person."""
+        text = text.replace("\r\n", "\n").replace("\r", "\n").strip("\n")
+        children = person.record.children
+        if not text.strip():
+            if note.line is None:
+                return
+            extra = [child for child in note.line.children if child.tag not in ("CONT", "CONC")]
+            if extra and note.shared is None:
+                set_note_text(note.line, "")
+            else:
+                person.record.children = [child for child in children if child is not note.line]
+            return
+        if note.line is None:
+            line = GedcomLine(1, "NOTE")
+            children.append(line)
+            set_note_text(line, text)
+        else:
+            set_note_text(note.shared or note.line, text)
 
     def delete_person(self, xref: str) -> None:
         self.records = [record for record in self.records if record.xref != xref]

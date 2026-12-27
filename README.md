@@ -40,6 +40,7 @@ Alle Daten bleiben auf dem eigenen Rechner. Die App überträgt nichts ins Inter
 - Vor jedem Speichern wird die bisherige Datei in den Unterordner `Sicherungen` kopiert; die 10 neuesten Kopien je Datei bleiben erhalten
 - Drucken und Exportieren (Strg+P): Personenblatt, Vorfahrenbaum, Nachfahrenbaum (große Bäume als nummerierte Liste), Beziehung, Geburtstage, Personenliste, Prüfliste und Statistik als Druckseite im Browser (auch als PDF), Listen zusätzlich als CSV für Excel; lebende Personen lassen sich ausblenden
 - Biografien aus GEDCOM-Notizen bei Auswahl einer Person lesen; HTML-`<br>`-Tags und WikiTree-Aufzählungszeichen (`* `) werden als Zeilenanfang dargestellt
+- Biografien bearbeiten, neu schreiben oder entfernen; gemeinsam genutzte Notizen werden dabei gekennzeichnet
 - HTTP- und HTTPS-Links in Biografien anklicken und im Standardbrowser öffnen
 - Personen hinzufügen, bearbeiten und löschen
 - Partner und Kinder beim Bearbeiten auswählen, neu anlegen oder ihre Beziehung entfernen

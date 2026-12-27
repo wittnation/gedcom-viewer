@@ -13,7 +13,7 @@ from birthdays import MONTHS, collect_birthdays
 from checks import CATEGORIES, check_document
 from descendants import arrange, descendant_tree, node_notes, tree_summary
 from export import Exporter, csv_text, html_page, list_body
-from gedcom import APP_NAME, GedcomDocument, find_web_links, new_document
+from gedcom import APP_NAME, APP_VERSION, EditableNote, GedcomDocument, find_web_links, new_document
 from history import History, Snapshot, backup_folder, create_backup
 from relationship import CHILD, PARENT, PARTNER, RelationshipFinder
 from stats import collect_statistics
@@ -413,6 +413,85 @@ class PersonDialog(tk.Toplevel):
         self.destroy()
 
 
+class BiographyDialog(tk.Toplevel):
+    """Bearbeitet die Notizen einer Person; result enthält nur geänderte Notizen mit neuem Text."""
+
+    def __init__(self, parent, person_name, notes):
+        super().__init__(parent)
+        self.title(f"Biografie bearbeiten – {person_name}")
+        self.result = None
+        self.editors = []
+        frame = ttk.Frame(self, padding=12)
+        frame.pack(fill="both", expand=True)
+        buttons = ttk.Frame(frame)
+        buttons.pack(side="bottom", fill="x", pady=(10, 0))
+        ttk.Button(buttons, text="Abbrechen", command=self._cancel).pack(side="right", padx=(8, 0))
+        ttk.Button(buttons, text="Übernehmen", command=self._accept).pack(side="right")
+        ttk.Label(
+            frame, foreground="#596579", justify="left", wraplength=680,
+            text="Zeichen wie \'\'\', == oder <br> stammen meist von WikiTree und steuern dort die Darstellung. "
+                 "Sie dürfen stehen bleiben.",
+        ).pack(side="bottom", anchor="w", pady=(8, 0))
+        notes = notes or [EditableNote("")]
+        if len(notes) > 1:
+            pages = ttk.Notebook(frame)
+            pages.pack(fill="both", expand=True)
+        for number, note in enumerate(notes, start=1):
+            if len(notes) > 1:
+                page = ttk.Frame(pages, padding=6)
+                pages.add(page, text=f"Notiz {number}")
+            else:
+                page = ttk.Frame(frame)
+                page.pack(fill="both", expand=True)
+            self._add_editor(page, note)
+        self.bind("<Control-Return>", lambda _event: self._accept())
+        self.bind("<Escape>", lambda _event: self._cancel())
+        self.protocol("WM_DELETE_WINDOW", self._cancel)
+        self.geometry("720x520")
+        self.minsize(420, 300)
+        self.transient(parent)
+        self.grab_set()
+        self.editors[0][1].focus_set()
+        self.wait_window()
+
+    def _add_editor(self, page, note):
+        if note.other_uses > 0:
+            uses = "einer weiteren Stelle" if note.other_uses == 1 else f"{note.other_uses} weiteren Stellen"
+            ttk.Label(
+                page, foreground="#b45309", wraplength=680, justify="left",
+                text=f"Diese Notiz wird noch an {uses} im Stammbaum verwendet. Eine Änderung gilt auch dort. "
+                     "Leerst du den Text, wird die Notiz nur bei dieser Person entfernt.",
+            ).pack(anchor="w", pady=(0, 6))
+        scrollbar = ttk.Scrollbar(page, orient="vertical")
+        editor = tk.Text(page, wrap="word", font=("Arial", 11), undo=True, yscrollcommand=scrollbar.set, height=8, width=40)
+        scrollbar.configure(command=editor.yview)
+        scrollbar.pack(side="right", fill="y")
+        editor.pack(side="left", fill="both", expand=True)
+        editor.insert("1.0", note.text)
+        editor.edit_reset()
+        editor.mark_set("insert", "1.0")
+        # Strg+Eingabe übernimmt; ohne diese Bindung käme zusätzlich ein Zeilenumbruch in den Text.
+        editor.bind("<Control-Return>", lambda _event: self._accept() or "break")
+        self.editors.append((note, editor, editor.get("1.0", "end-1c")))
+
+    def _changes(self):
+        return [
+            (note, editor.get("1.0", "end-1c")) for note, editor, original in self.editors
+            if editor.get("1.0", "end-1c") != original
+        ]
+
+    def _accept(self):
+        self.result = self._changes()
+        self.destroy()
+
+    def _cancel(self):
+        if self._changes() and not messagebox.askyesno(
+            "Änderungen verwerfen?", "Die Biografie wurde geändert. Änderungen verwerfen?", parent=self
+        ):
+            return
+        self.destroy()
+
+
 class ExportDialog(tk.Toplevel):
     """Auswahl, was gedruckt oder als Datei gespeichert werden soll."""
 
@@ -678,6 +757,10 @@ class FamilyTreeApp:
         self.edit_button.pack(side="right")
         self.delete_button = ttk.Button(summary, text="Löschen", command=self._delete_person, state="disabled")
         self.delete_button.pack(side="right", padx=8)
+        self.biography_button = ttk.Button(
+            summary, text="Biografie bearbeiten…", command=self._edit_biography, state="disabled"
+        )
+        self.biography_button.pack(side="right")
 
         biography_panel = ttk.LabelFrame(details, text="Biografie", padding=6)
         biography_panel.pack(fill="both", expand=True, pady=(8, 0))
@@ -1217,6 +1300,7 @@ class FamilyTreeApp:
             self.details.config(text="Wähle links eine Person aus, um Details und Familienbeziehungen zu sehen.")
             self.edit_button.config(state="disabled")
             self.delete_button.config(state="disabled")
+            self.biography_button.config(state="disabled")
             self._set_biography("")
             return
         rows = [person.name, f"Kennung: {person.xref}"]
@@ -1232,6 +1316,7 @@ class FamilyTreeApp:
         self._set_biography(person.display_biography)
         self.edit_button.config(state="normal")
         self.delete_button.config(state="normal")
+        self.biography_button.config(state="normal")
 
     def _set_biography(self, text):
         self.biography.config(state="normal")
@@ -1537,6 +1622,21 @@ class FamilyTreeApp:
 
         self._change("Person bearbeiten", edit)
 
+    def _edit_biography(self):
+        person = self.document.person(self.selected_xref) if self.selected_xref else None
+        if not person:
+            return
+        changes = BiographyDialog(self.root, person.given_first_name, self.document.editable_notes(person)).result
+        if not changes:
+            return
+
+        def edit():
+            for note, text in changes:
+                self.document.update_note(person, note, text)
+            return person.xref
+
+        self._change("Biografie bearbeiten", edit)
+
     def _create_person(self, values):
         return self.document.create_person(
             values["Vorname"],
@@ -1662,7 +1762,7 @@ class FamilyTreeApp:
     def _about(self):
         messagebox.showinfo(
             f"Über {APP_NAME}",
-            f"{APP_NAME}\nStammbäume im GEDCOM-Format ansehen und bearbeiten\n\n"
+            f"{APP_NAME} {APP_VERSION}\nStammbäume im GEDCOM-Format ansehen und bearbeiten\n\n"
             "© 2026 Alexander Wittkowski\n\n"
             "Freie Software unter der MIT-Lizenz: Nutzung, Weitergabe und Änderung sind erlaubt, "
             "ohne Gewähr. Der vollständige Text steht in der Datei LICENSE.",
