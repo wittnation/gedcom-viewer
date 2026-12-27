@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+# Stammbaum-Dateien enthalten persönliche Daten und gehören nicht ins Repository
+*.ged
+*.gedcom
+# Ausnahme: frei erfundene Beispielfamilie
+!/beispiel.ged
+.familienbaum-*.tmp

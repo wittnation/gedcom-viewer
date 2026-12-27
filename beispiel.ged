@@ -1,0 +1,508 @@
+0 HEAD
+1 SOUR Gedcom Viewer
+1 NOTE Beispieldatei: Alle Personen, Orte und Ereignisse sind frei erfunden.
+1 GEDC
+2 VERS 5.5.1
+2 FORM LINEAGE-LINKED
+1 CHAR UTF-8
+0 @I1@ INDI
+1 NAME Johann /Falkenried/
+1 SEX M
+1 BIRT
+2 DATE 14 MAR 1782
+2 PLAC Sonnfeld
+1 DEAT
+2 DATE 2 NOV 1851
+2 PLAC Sonnfeld
+1 NOTE '''Johann Falkenried''' war Müller in Sonnfeld und übernahm 1809 die Mühle seines Onkels.
+2 CONT
+2 CONT == Beruf ==
+2 CONT * Müllergeselle ab 1800
+2 CONT * Müllermeister ab 1809
+2 CONT
+2 CONT Diese Familie ist frei erfunden. Links lassen sich anklicken: https://www.example.org/
+1 FAMS @F1@
+0 @I2@ INDI
+1 NAME Maria Elisabeth /Quellmann/
+1 SEX F
+1 BIRT
+2 DATE 8 SEP 1788
+2 PLAC Mühlbach am See
+1 DEAT
+2 DATE 19 JAN 1860
+2 PLAC Sonnfeld
+1 FAMS @F1@
+0 @I3@ INDI
+1 NAME Friedrich /Falkenried/
+1 SEX M
+1 BIRT
+2 DATE 21 JUN 1810
+2 PLAC Sonnfeld
+1 DEAT
+2 DATE 5 APR 1879
+2 PLAC Sonnfeld
+1 NOTE Friedrich führte die Mühle weiter und war zweimal verheiratet.
+1 FAMC @F1@
+1 FAMS @F2@
+1 FAMS @F3@
+0 @I4@ INDI
+1 NAME Katharina /Falkenried/
+1 SEX F
+1 BIRT
+2 DATE 3 DEC 1813
+2 PLAC Sonnfeld
+1 DEAT
+2 DATE 11 AUG 1890
+2 PLAC Mühlbach am See
+1 FAMC @F1@
+1 FAMS @F4@
+0 @I5@ INDI
+1 NAME Georg /Falkenried/
+1 SEX M
+1 BIRT
+2 DATE 17 FEB 1817
+2 PLAC Sonnfeld
+1 DEAT
+2 DATE 1 MAY 1818
+2 PLAC Sonnfeld
+1 FAMC @F1@
+0 @I6@ INDI
+1 NAME Anna /Weidenbusch/
+1 SEX F
+1 BIRT
+2 DATE 30 JAN 1815
+2 PLAC Altenweiler
+1 DEAT
+2 DATE 12 DEC 1843
+2 PLAC Sonnfeld
+1 FAMS @F2@
+0 @I7@ INDI
+1 NAME Sophie /Sternthal/
+1 SEX F
+1 BIRT
+2 DATE 24 OCT 1820
+2 PLAC Mühlbach am See
+1 DEAT
+2 DATE 7 JUL 1898
+2 PLAC Sonnfeld
+1 FAMS @F3@
+0 @I8@ INDI
+1 NAME Peter /Uferloh/
+1 SEX M
+1 BIRT
+2 DATE ABT 1808
+2 PLAC Mühlbach am See
+1 DEAT
+2 DATE 1871
+2 PLAC Mühlbach am See
+1 FAMS @F4@
+0 @I9@ INDI
+1 NAME Heinrich /Falkenried/
+1 SEX M
+1 BIRT
+2 DATE 9 AUG 1839
+2 PLAC Sonnfeld
+1 DEAT
+2 DATE 28 FEB 1911
+2 PLAC Sonnfeld
+1 FAMC @F2@
+1 FAMS @F5@
+0 @I10@ INDI
+1 NAME Luise /Falkenried/
+1 SEX F
+1 BIRT
+2 DATE 2 DEC 1842
+2 PLAC Sonnfeld
+1 DEAT
+2 DATE 16 SEP 1920
+2 PLAC Altenweiler
+1 FAMC @F2@
+0 @I11@ INDI
+1 NAME Wilhelm /Falkenried/
+1 SEX M
+1 BIRT
+2 DATE 11 NOV 1848
+2 PLAC Sonnfeld
+1 DEAT
+2 DATE 3 MAR 1925
+2 PLAC Neu Rosenthal
+1 NOTE Wilhelm zog 1872 nach Neu Rosenthal und eröffnete dort eine Bäckerei.
+1 FAMC @F3@
+1 FAMS @F6@
+0 @I12@ INDI
+1 NAME Emma /Falkenried/
+1 SEX F
+1 BIRT
+2 DATE 5 APR 1852
+2 PLAC Sonnfeld
+1 DEAT
+2 DATE 20 JUN 1944
+2 PLAC Sonnfeld
+1 FAMC @F3@
+0 @I13@ INDI
+1 NAME Marie /Uferloh/
+1 SEX F
+1 BIRT
+2 DATE 19 JUL 1840
+2 PLAC Mühlbach am See
+1 DEAT
+2 DATE 1902
+2 PLAC Mühlbach am See
+1 FAMC @F4@
+0 @I14@ INDI
+1 NAME Clara /Haselbrink/
+1 SEX F
+1 BIRT
+2 DATE 27 DEC 1845
+2 PLAC Altenweiler
+1 DEAT
+2 DATE 9 OCT 1919
+2 PLAC Sonnfeld
+1 FAMS @F5@
+0 @I15@ INDI
+1 NAME Johanna /Tannhof/
+1 SEX F
+1 BIRT
+2 DATE 13 MAY 1853
+2 PLAC Neu Rosenthal
+1 DEAT
+2 DATE 22 JAN 1931
+2 PLAC Neu Rosenthal
+1 FAMS @F6@
+0 @I16@ INDI
+1 NAME Otto /Falkenried/
+1 SEX M
+1 BIRT
+2 DATE 6 JAN 1870
+2 PLAC Sonnfeld
+1 DEAT
+2 DATE 14 NOV 1942
+2 PLAC Sonnfeld
+1 FAMC @F5@
+1 FAMS @F7@
+0 @I17@ INDI
+1 NAME Katharina /Falkenried/
+1 SEX F
+1 BIRT
+2 DATE 25 MAR 1873
+2 PLAC Sonnfeld
+1 DEAT
+2 DATE 8 AUG 1961
+2 PLAC Altenweiler
+1 FAMC @F5@
+0 @I18@ INDI
+1 NAME Karl /Falkenried/
+1 SEX M
+1 BIRT
+2 DATE 18 DEC 1876
+2 PLAC Neu Rosenthal
+1 DEAT
+2 DATE 2 FEB 1953
+2 PLAC Neu Rosenthal
+1 FAMC @F6@
+1 FAMS @F8@
+0 @I19@ INDI
+1 NAME Helene /Falkenried/
+1 SEX F
+1 BIRT
+2 DATE 29 AUG 1880
+2 PLAC Neu Rosenthal
+1 DEAT
+2 DATE 11 MAY 1968
+2 PLAC Neu Rosenthal
+1 FAMC @F6@
+0 @I20@ INDI
+1 NAME Anna /Weidenbusch/
+1 SEX F
+1 BIRT
+2 DATE 4 OCT 1874
+2 PLAC Altenweiler
+1 DEAT
+2 DATE 17 APR 1950
+2 PLAC Sonnfeld
+1 FAMS @F7@
+0 @I21@ INDI
+1 NAME Elsa /Sternthal/
+1 SEX F
+1 BIRT
+2 DATE 23 FEB 1882
+2 PLAC Mühlbach am See
+1 DEAT
+2 DATE 30 DEC 1970
+2 PLAC Neu Rosenthal
+1 FAMS @F8@
+0 @I22@ INDI
+1 NAME Friedrich /Falkenried/
+1 SEX M
+1 BIRT
+2 DATE 12 JUL 1899
+2 PLAC Sonnfeld
+1 DEAT
+2 DATE 26 OCT 1978
+2 PLAC Sonnfeld
+1 FAMC @F7@
+1 FAMS @F9@
+0 @I23@ INDI
+1 NAME Gertrud /Falkenried/
+1 SEX F
+1 BIRT
+2 DATE 31 DEC 1902
+2 PLAC Sonnfeld
+1 DEAT
+2 DATE 15 JAN 1997
+2 PLAC Sonnfeld
+1 NOTE Gertrud war Lehrerin und sammelte die ersten Unterlagen zur Familiengeschichte.
+1 FAMC @F7@
+0 @I24@ INDI
+1 NAME Wilhelm /Falkenried/
+1 SEX M
+1 BIRT
+2 DATE 20 MAY 1908
+2 PLAC Neu Rosenthal
+1 DEAT
+2 DATE 3 SEP 1984
+2 PLAC Neu Rosenthal
+1 FAMC @F8@
+1 FAMS @F10@
+0 @I25@ INDI
+1 NAME Johanna /Falkenried/
+1 SEX F
+1 BIRT
+2 DATE 8 DEC 1911
+2 PLAC Neu Rosenthal
+1 DEAT
+2 DATE 19 MAR 2001
+2 PLAC Neu Rosenthal
+1 FAMC @F8@
+0 @I26@ INDI
+1 NAME Martha /Haselbrink/
+1 SEX F
+1 BIRT
+2 DATE 16 JUN 1904
+2 PLAC Altenweiler
+1 DEAT
+2 DATE 5 NOV 1989
+2 PLAC Sonnfeld
+1 FAMS @F9@
+0 @I27@ INDI
+1 NAME Lotte /Uferloh/
+1 SEX F
+1 BIRT
+2 DATE 1 APR 1912
+2 PLAC Mühlbach am See
+1 DEAT
+2 DATE 12 AUG 1999
+2 PLAC Neu Rosenthal
+1 FAMS @F10@
+0 @I28@ INDI
+1 NAME Otto /Falkenried/
+1 SEX M
+1 BIRT
+2 DATE 7 DEC 1931
+2 PLAC Sonnfeld
+1 DEAT
+2 DATE 24 JUN 2010
+2 PLAC Sonnfeld
+1 FAMC @F9@
+1 FAMS @F11@
+0 @I29@ INDI
+1 NAME Maria /Falkenried/
+1 SEX F
+1 BIRT
+2 DATE 10 FEB 1935
+2 PLAC Sonnfeld
+1 DEAT
+2 DATE 6 OCT 2018
+2 PLAC Mühlbach am See
+1 FAMC @F9@
+0 @I30@ INDI
+1 NAME Karl /Falkenried/
+1 SEX M
+1 BIRT
+2 DATE 28 AUG 1940
+2 PLAC Neu Rosenthal
+1 DEAT
+2 DATE 13 JAN 2021
+2 PLAC Neu Rosenthal
+1 FAMC @F10@
+1 FAMS @F12@
+0 @I31@ INDI
+1 NAME Renate /Tannhof/
+1 SEX F
+1 BIRT
+2 DATE 22 DEC 1936
+2 PLAC Sonnfeld
+1 FAMS @F11@
+0 @I32@ INDI
+1 NAME Monika /Quellmann/
+1 SEX F
+1 BIRT
+2 DATE 15 MAY 1943
+2 PLAC Neu Rosenthal
+1 FAMS @F12@
+0 @I33@ INDI
+1 NAME Thomas /Falkenried/
+1 SEX M
+1 BIRT
+2 DATE 19 DEC 1962
+2 PLAC Sonnfeld
+1 NOTE Thomas spielt Trompete und pflegt den Mühlgarten.
+1 FAMC @F11@
+1 FAMS @F13@
+0 @I34@ INDI
+1 NAME Anna /Falkenried/
+1 SEX F
+1 BIRT
+2 DATE 4 JUL 1965
+2 PLAC Sonnfeld
+1 FAMC @F11@
+0 @I35@ INDI
+1 NAME Andreas /Falkenried/
+1 SEX M
+1 BIRT
+2 DATE 30 NOV 1970
+2 PLAC Neu Rosenthal
+1 FAMC @F12@
+0 @I36@ INDI
+1 NAME Petra /Weidenbusch/
+1 SEX F
+1 BIRT
+2 DATE 11 DEC 1964
+2 PLAC Altenweiler
+1 FAMS @F13@
+0 @I37@ INDI
+1 NAME Julia /Falkenried/
+1 SEX F
+1 BIRT
+2 DATE 24 DEC 1992
+2 PLAC Sonnfeld
+1 FAMC @F13@
+0 @I38@ INDI
+1 NAME Johann /Falkenried/
+1 SEX M
+1 BIRT
+2 DATE 2 MAR 1996
+2 PLAC Sonnfeld
+1 FAMC @F13@
+0 @I39@ INDI
+1 NAME Emma /Falkenried/
+1 SEX F
+1 BIRT
+2 DATE 5 APR 1852
+2 PLAC Sonnfeld
+1 NOTE Absichtlich doppelt angelegt, damit der Reiter „Prüfung“ etwas zu zeigen hat.
+0 @I40@ INDI
+1 NAME Paul /Uferloh/
+1 SEX M
+1 BIRT
+2 DATE 3 MAR 1845
+2 PLAC Mühlbach am See
+1 DEAT
+2 DATE 8 AUG 1844
+2 PLAC Mühlbach am See
+1 NOTE Das Sterbedatum liegt absichtlich vor der Geburt, ein Beispiel für die Prüfung.
+1 FAMC @F4@
+0 @F1@ FAM
+1 HUSB @I1@
+1 WIFE @I2@
+1 CHIL @I3@
+1 CHIL @I4@
+1 CHIL @I5@
+1 MARR
+2 DATE 12 OCT 1809
+2 PLAC Sonnfeld
+0 @F2@ FAM
+1 HUSB @I3@
+1 WIFE @I6@
+1 CHIL @I9@
+1 CHIL @I10@
+1 MARR
+2 DATE 20 MAY 1838
+2 PLAC Sonnfeld
+0 @F3@ FAM
+1 HUSB @I3@
+1 WIFE @I7@
+1 CHIL @I11@
+1 CHIL @I12@
+1 MARR
+2 DATE 3 JUN 1846
+2 PLAC Sonnfeld
+0 @F4@ FAM
+1 HUSB @I8@
+1 WIFE @I4@
+1 CHIL @I13@
+1 CHIL @I40@
+1 MARR
+2 DATE 1835
+2 PLAC Mühlbach am See
+0 @F5@ FAM
+1 HUSB @I9@
+1 WIFE @I14@
+1 CHIL @I16@
+1 CHIL @I17@
+1 MARR
+2 DATE 15 APR 1868
+2 PLAC Sonnfeld
+0 @F6@ FAM
+1 HUSB @I11@
+1 WIFE @I15@
+1 CHIL @I18@
+1 CHIL @I19@
+1 MARR
+2 DATE 8 SEP 1874
+2 PLAC Neu Rosenthal
+0 @F7@ FAM
+1 HUSB @I16@
+1 WIFE @I20@
+1 CHIL @I22@
+1 CHIL @I23@
+1 MARR
+2 DATE 22 AUG 1897
+2 PLAC Sonnfeld
+0 @F8@ FAM
+1 HUSB @I18@
+1 WIFE @I21@
+1 CHIL @I24@
+1 CHIL @I25@
+1 MARR
+2 DATE 1 JUN 1906
+2 PLAC Neu Rosenthal
+0 @F9@ FAM
+1 HUSB @I22@
+1 WIFE @I26@
+1 CHIL @I28@
+1 CHIL @I29@
+1 MARR
+2 DATE 14 MAY 1929
+2 PLAC Sonnfeld
+0 @F10@ FAM
+1 HUSB @I24@
+1 WIFE @I27@
+1 CHIL @I30@
+1 MARR
+2 DATE 9 OCT 1937
+2 PLAC Neu Rosenthal
+0 @F11@ FAM
+1 HUSB @I28@
+1 WIFE @I31@
+1 CHIL @I33@
+1 CHIL @I34@
+1 MARR
+2 DATE 6 AUG 1960
+2 PLAC Sonnfeld
+0 @F12@ FAM
+1 HUSB @I30@
+1 WIFE @I32@
+1 CHIL @I35@
+1 MARR
+2 DATE 17 MAY 1968
+2 PLAC Neu Rosenthal
+0 @F13@ FAM
+1 HUSB @I33@
+1 WIFE @I36@
+1 CHIL @I37@
+1 CHIL @I38@
+1 MARR
+2 DATE 8 SEP 1990
+2 PLAC Sonnfeld
+0 TRLR
