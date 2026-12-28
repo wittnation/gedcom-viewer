@@ -36,6 +36,9 @@ Alle Daten bleiben auf dem eigenen Rechner. Die App überträgt nichts ins Inter
 - Reiter „Geburtstage“: Geburtstage nach Monat und Tag sortiert, mit Alter oder Sterbejahr; Personen ohne Sterbeeintrag gelten ab 110 Jahren als vermutlich verstorben
 - Reiter „Prüfung“: Widersprüche (z. B. Tod vor der Geburt), mögliche Doppelte und fehlende Angaben finden; Doppelklick öffnet die Person zum Bearbeiten
 - Reiter „Statistik“: häufigste Namen und Geburtsorte, Lebensalter, Kinder je Familie, Heiratsalter und Geburten nach Jahrhundert
+- Reiter „Orte“: alle Orte mit Anzahl und Zeitraum, je Ort alle Geburten, Heiraten, Todesfälle und weiteren Ereignisse; ähnliche Schreibweisen („Frankfurt a.M.“, „Frankfurt am Main“) werden erkannt und lassen sich vereinheitlichen, Orte überall auf einmal umbenennen (rückgängig machbar)
+- Reiter „Fächer“: Ahnenfächer als Halbkreis mit 2 bis 9 Generationen, Vaterseite links, Mutterseite rechts; zoomen mit Mausrad oder + und −, mit gedrückter Maustaste verschieben; Klick zeigt die Vorfahren dieser Person, „Drucken…“ gibt ihn als Seite für Drucker oder PDF aus
+- Menü „Design“: Hell, Dunkel oder wie in Windows eingestellt; die Wahl wird gemerkt
 - Die letzten 30 Änderungen rückgängig machen (Strg+Z) und wiederherstellen (Strg+Y), auch nach dem Speichern
 - Vor jedem Speichern wird die bisherige Datei in den Unterordner `Sicherungen` kopiert; die 10 neuesten Kopien je Datei bleiben erhalten
 - Drucken und Exportieren (Strg+P): Personenblatt, Vorfahrenbaum, Nachfahrenbaum (große Bäume als nummerierte Liste), Beziehung, Geburtstage, Personenliste, Prüfliste und Statistik als Druckseite im Browser (auch als PDF), Listen zusätzlich als CSV für Excel; lebende Personen lassen sich ausblenden

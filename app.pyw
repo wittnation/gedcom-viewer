@@ -1,3 +1,4 @@
+import math
 import os
 import re
 import tempfile
@@ -13,10 +14,14 @@ from birthdays import MONTHS, collect_birthdays
 from checks import CATEGORIES, check_document
 from descendants import arrange, descendant_tree, node_notes, tree_summary
 from export import Exporter, csv_text, html_page, list_body
+from fan import MAX_GENERATIONS, MIN_GENERATIONS, layout as fan_layout, svg as fan_svg
 from gedcom import APP_NAME, APP_VERSION, EditableNote, GedcomDocument, find_web_links, new_document
 from history import History, Snapshot, backup_folder, create_backup
+from places import collect_places, rename_place, similar, sort_places
 from relationship import CHILD, PARENT, PARTNER, RelationshipFinder
 from stats import collect_statistics
+import theme
+from theme import ThemedCanvas, ThemedTreeview
 
 
 class PersonDialog(tk.Toplevel):
@@ -641,6 +646,81 @@ class ExportDialog(tk.Toplevel):
         messagebox.showinfo("Gespeichert", f"Gespeichert unter:\n{path}", parent=self)
 
 
+class PlaceDialog(tk.Toplevel):
+    """Umbenennen oder Vereinheitlichen: welche Schreibweisen geändert werden und wie der Ort künftig heißt.
+    result ist (alte Namen, neuer Name) oder None."""
+
+    def __init__(self, parent, title, names, counts, choose=True):
+        super().__init__(parent)
+        self.title(title)
+        self.result = None
+        frame = ttk.Frame(self, padding=12)
+        frame.pack(fill="both", expand=True)
+        self.chosen = {}
+        self.target = tk.StringVar(value=names[0])
+        if choose:
+            ttk.Label(frame, text="Diese Schreibweisen ändern:").grid(row=0, column=0, columnspan=2, sticky="w")
+            for row, name in enumerate(names, start=1):
+                self.chosen[name] = tk.BooleanVar(value=True)
+                ttk.Checkbutton(frame, variable=self.chosen[name], command=self._update).grid(row=row, column=0, sticky="w")
+                ttk.Radiobutton(
+                    frame, text=f"{name} ({counts[name]})", value=name, variable=self.target, command=self._take,
+                ).grid(row=row, column=1, sticky="w")
+            ttk.Label(
+                frame, foreground="#596579", text="Haken: wird geändert. Punkt: diese Schreibweise übernehmen.",
+            ).grid(row=len(names) + 1, column=0, columnspan=2, sticky="w", pady=(4, 0))
+        else:
+            self.chosen[names[0]] = tk.BooleanVar(value=True)
+            ttk.Label(frame, text=f"{names[0]} ({counts[names[0]]})").grid(row=0, column=0, columnspan=2, sticky="w")
+        ttk.Label(frame, text="Neuer Name:").grid(row=len(names) + 2, column=0, columnspan=2, sticky="w", pady=(10, 2))
+        self.entry = ttk.Entry(frame, width=50)
+        self.entry.grid(row=len(names) + 3, column=0, columnspan=2, sticky="ew")
+        self.entry.insert(0, names[0])
+        self.summary = ttk.Label(frame, foreground="#596579")
+        self.summary.grid(row=len(names) + 4, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        buttons = ttk.Frame(frame)
+        buttons.grid(row=len(names) + 5, column=0, columnspan=2, sticky="e", pady=(10, 0))
+        self.ok = ttk.Button(buttons, text="Übernehmen", command=self._accept)
+        self.ok.pack(side="left")
+        ttk.Button(buttons, text="Abbrechen", command=self.destroy).pack(side="left", padx=(8, 0))
+        frame.columnconfigure(1, weight=1)
+        self.counts = counts
+        self.entry.bind("<KeyRelease>", lambda _event: self._update())
+        self.bind("<Return>", lambda _event: self._accept())
+        self.bind("<Escape>", lambda _event: self.destroy())
+        self._update()
+        self.transient(parent)
+        self.grab_set()
+        self.entry.focus_set()
+        self.entry.select_range(0, "end")
+        self.wait_window()
+
+    def _take(self):
+        self.entry.delete(0, "end")
+        self.entry.insert(0, self.target.get())
+        self.chosen[self.target.get()].set(True)
+        self._update()
+
+    def _selected(self):
+        new = self.entry.get().strip()
+        return [name for name, chosen in self.chosen.items() if chosen.get() and name != new], new
+
+    def _update(self):
+        old, new = self._selected()
+        events = sum(self.counts[name] for name in old)
+        self.summary.config(
+            text=f"{events} {'Eintrag wird' if events == 1 else 'Einträge werden'} auf „{new}“ geändert." if old and new
+            else "Nichts zu ändern."
+        )
+        self.ok.config(state="normal" if old and new else "disabled")
+
+    def _accept(self):
+        old, new = self._selected()
+        if old and new:
+            self.result = (old, new)
+            self.destroy()
+
+
 class FamilyTreeApp:
     DESCENDANT_GENERATIONS = tuple(range(2, 13))
 
@@ -657,10 +737,13 @@ class FamilyTreeApp:
         self.relation_refs = [None, None]
         self.history = History()
         self.revision = self.last_revision = self.saved_revision = 0
-        self.check_outdated = self.statistics_outdated = self.descendants_outdated = True
+        self.check_outdated = self.statistics_outdated = self.descendants_outdated = self.places_outdated = True
+        self.fan_outdated = True
         self.print_folder = None
         self.print_count = 0
         self._build_ui()
+        self.root.bind_class("Toplevel", "<Map>", self._design_dialog, add="+")
+        self._apply_design()
         self._refresh_people()
         self.root.protocol("WM_DELETE_WINDOW", self._close)
         self._update_title()
@@ -688,6 +771,11 @@ class FamilyTreeApp:
         self.edit_menu.add_command(label="Rückgängig", accelerator="Strg+Z", command=self._undo)
         self.edit_menu.add_command(label="Wiederherstellen", accelerator="Strg+Y", command=self._redo)
         menu.add_cascade(label="Bearbeiten", menu=self.edit_menu)
+        view_menu = tk.Menu(menu, tearoff=False)
+        self.design = tk.StringVar(value=theme.load_mode())
+        for mode, label in theme.MODES:
+            view_menu.add_radiobutton(label=label, value=mode, variable=self.design, command=self._choose_design)
+        menu.add_cascade(label="Design", menu=view_menu)
         help_menu = tk.Menu(menu, tearoff=False)
         help_menu.add_command(label=f"Über {APP_NAME}", command=self._about)
         menu.add_cascade(label="Hilfe", menu=help_menu)
@@ -738,7 +826,7 @@ class FamilyTreeApp:
         self.content_panes = ttk.Panedwindow(family_tab, orient="vertical")
         self.content_panes.pack(fill="both", expand=True)
         chart_frame = ttk.Frame(self.content_panes)
-        self.canvas = tk.Canvas(chart_frame, background="#E8E8E8", highlightthickness=0)
+        self.canvas = ThemedCanvas(chart_frame, background="#E8E8E8", highlightthickness=0)
         x_scroll = ttk.Scrollbar(chart_frame, orient="horizontal", command=self.canvas.xview)
         y_scroll = ttk.Scrollbar(chart_frame, orient="vertical", command=self.canvas.yview)
         self.canvas.configure(xscrollcommand=x_scroll.set, yscrollcommand=y_scroll.set)
@@ -781,7 +869,7 @@ class FamilyTreeApp:
         self.content_panes.add(details, weight=2)
         self.root.after(100, self._position_content_sash)
 
-        self.ancestor_canvas = tk.Canvas(ancestor_tab, background="#E8E8E8", highlightthickness=0)
+        self.ancestor_canvas = ThemedCanvas(ancestor_tab, background="#E8E8E8", highlightthickness=0)
         ancestor_x_scroll = ttk.Scrollbar(ancestor_tab, orient="horizontal", command=self.ancestor_canvas.xview)
         ancestor_y_scroll = ttk.Scrollbar(ancestor_tab, orient="vertical", command=self.ancestor_canvas.yview)
         self.ancestor_canvas.configure(
@@ -793,14 +881,16 @@ class FamilyTreeApp:
         ancestor_x_scroll.grid(row=1, column=0, sticky="ew")
         ancestor_tab.rowconfigure(0, weight=1)
         ancestor_tab.columnconfigure(0, weight=1)
+        self._build_fan_tab(views)
         self._build_descendant_tab(views)
         self._build_relation_tab(views)
         self._build_birthday_tab(views)
-        self._build_check_tab(views)
         self._build_statistics_tab(views)
+        self._build_places_tab(views)
+        self._build_check_tab(views)
 
     def _scrolled_canvas(self, tab, row):
-        canvas = tk.Canvas(tab, background="#E8E8E8", highlightthickness=0)
+        canvas = ThemedCanvas(tab, background="#E8E8E8", highlightthickness=0)
         x_scroll = ttk.Scrollbar(tab, orient="horizontal", command=canvas.xview)
         y_scroll = ttk.Scrollbar(tab, orient="vertical", command=canvas.yview)
         canvas.configure(xscrollcommand=x_scroll.set, yscrollcommand=y_scroll.set)
@@ -970,7 +1060,7 @@ class FamilyTreeApp:
             self.check_buttons[category] = button
         self.issues = []
         self.issue_refs = {}
-        self.issue_list = ttk.Treeview(
+        self.issue_list = ThemedTreeview(
             tab, columns=("name", "text"), show="headings", selectmode="browse", style="Birthday.Treeview"
         )
         for column, text, width in (("name", "Nachname, Vorname", 240), ("text", "Auffälligkeit", 560)):
@@ -986,9 +1076,376 @@ class FamilyTreeApp:
         self.check_note.grid(row=2, column=0, sticky="w", pady=(6, 0))
         views.bind("<<NotebookTabChanged>>", lambda _event: self._refresh_visible_tab())
 
+    FAN_ZOOM_MIN, FAN_ZOOM_MAX, FAN_ZOOM_STEP = 0.5, 6.0, 1.2
+
+    def _build_fan_tab(self, views):
+        tab = self.fan_tab = ttk.Frame(views, padding=6)
+        views.add(tab, text="Fächer")
+        tab.columnconfigure(0, weight=1)
+        tab.rowconfigure(1, weight=1)
+        bar = ttk.Frame(tab)
+        bar.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 6))
+        ttk.Label(bar, text="Generationen:").pack(side="left")
+        self.fan_generations = tk.IntVar(value=5)
+        ttk.Spinbox(
+            bar, from_=MIN_GENERATIONS, to=MAX_GENERATIONS, width=4, textvariable=self.fan_generations,
+            state="readonly", command=self._draw_fan,
+        ).pack(side="left", padx=(4, 12))
+        ttk.Label(bar, text="Zoom:").pack(side="left")
+        ttk.Button(bar, text="−", width=3, command=lambda: self._zoom_fan(1 / self.FAN_ZOOM_STEP)).pack(side="left", padx=(4, 0))
+        self.fan_zoom_label = ttk.Label(bar, width=6, anchor="center")
+        self.fan_zoom_label.pack(side="left")
+        ttk.Button(bar, text="+", width=3, command=lambda: self._zoom_fan(self.FAN_ZOOM_STEP)).pack(side="left")
+        ttk.Button(bar, text="Ganz", command=self._reset_fan_zoom).pack(side="left", padx=(4, 12))
+        ttk.Button(bar, text="Drucken…", command=self._print_fan).pack(side="left")
+        self.fan_info = ttk.Label(bar, foreground="#596579")
+        self.fan_info.pack(side="left", padx=(12, 0))
+        self.fan_zoom = 1.0
+        self.fan_refs = {}
+        self.fan_drag = None
+        self.fan_canvas = canvas = ThemedCanvas(tab, background="#ffffff", highlightthickness=0)
+        x_scroll = ttk.Scrollbar(tab, orient="horizontal", command=canvas.xview)
+        y_scroll = ttk.Scrollbar(tab, orient="vertical", command=canvas.yview)
+        canvas.configure(xscrollcommand=x_scroll.set, yscrollcommand=y_scroll.set)
+        canvas.grid(row=1, column=0, sticky="nsew")
+        y_scroll.grid(row=1, column=1, sticky="ns")
+        x_scroll.grid(row=2, column=0, sticky="ew")
+        ttk.Label(
+            tab, foreground="#596579",
+            text="Links die Vaterseite, rechts die Mutterseite. Klick auf ein Feld zeigt dessen Vorfahren. "
+                 "Mausrad oder + und − zoomen, mit gedrückter Maustaste verschieben.",
+        ).grid(row=3, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        canvas.bind("<Configure>", lambda _event: self._refresh_fan())
+        canvas.bind("<MouseWheel>", self._fan_wheel)
+        canvas.bind("<ButtonPress-1>", self._fan_press)
+        canvas.bind("<B1-Motion>", self._fan_motion)
+        canvas.bind("<ButtonRelease-1>", self._fan_release)
+        canvas.bind("<Enter>", lambda _event: canvas.focus_set())
+        for key in ("<plus>", "<KP_Add>", "<equal>"):
+            canvas.bind(key, lambda _event: self._zoom_fan(self.FAN_ZOOM_STEP))
+        for key in ("<minus>", "<KP_Subtract>"):
+            canvas.bind(key, lambda _event: self._zoom_fan(1 / self.FAN_ZOOM_STEP))
+        for key in ("<Key-0>", "<KP_0>"):
+            canvas.bind(key, lambda _event: self._reset_fan_zoom())
+
+    def _refresh_fan(self):
+        """Der Fächer wird erst gezeichnet, wenn sein Reiter sichtbar ist."""
+        self.fan_outdated = True
+        if hasattr(self, "fan_tab"):
+            self._refresh_visible_tab()
+
+    def _fan_generations(self):
+        try:
+            return max(MIN_GENERATIONS, min(MAX_GENERATIONS, int(self.fan_generations.get())))
+        except (tk.TclError, ValueError):
+            return 5
+
+    def _zoom_fan(self, factor, x=None, y=None):
+        """Zoomt um factor; der Punkt unter (x, y) im Fenster (sonst die Fenstermitte) bleibt an seiner Stelle."""
+        canvas = self.fan_canvas
+        zoom = max(self.FAN_ZOOM_MIN, min(self.FAN_ZOOM_MAX, self.fan_zoom * factor))
+        factor = zoom / self.fan_zoom
+        if abs(factor - 1) < 1e-6:
+            return
+        if x is None:
+            x, y = canvas.winfo_width() / 2, canvas.winfo_height() / 2
+        point_x, point_y = canvas.canvasx(x) * factor, canvas.canvasy(y) * factor
+        self.fan_zoom = zoom
+        self._draw_fan()
+        width, height = self._fan_area()
+        canvas.xview_moveto(max(0.0, (point_x - x) / width))
+        canvas.yview_moveto(max(0.0, (point_y - y) / height))
+
+    def _reset_fan_zoom(self):
+        self.fan_zoom = 1.0
+        self._draw_fan()
+        self.fan_canvas.xview_moveto(0)
+        self.fan_canvas.yview_moveto(0)
+
+    def _fan_wheel(self, event):
+        self._zoom_fan(self.FAN_ZOOM_STEP if event.delta > 0 else 1 / self.FAN_ZOOM_STEP, event.x, event.y)
+
+    def _fan_press(self, event):
+        self.fan_drag = (event.x, event.y, False)
+        self.fan_canvas.scan_mark(event.x, event.y)
+
+    def _fan_motion(self, event):
+        if not self.fan_drag:
+            return
+        start_x, start_y, moved = self.fan_drag
+        if moved or abs(event.x - start_x) + abs(event.y - start_y) > 4:
+            self.fan_drag = (start_x, start_y, True)
+            self.fan_canvas.config(cursor="fleur")
+            self.fan_canvas.scan_dragto(event.x, event.y, gain=1)
+
+    def _fan_release(self, event):
+        drag, self.fan_drag = self.fan_drag, None
+        canvas = self.fan_canvas
+        canvas.config(cursor="")
+        if not drag or drag[2]:
+            return
+        for tag in canvas.gettags("current"):
+            if tag in self.fan_refs:
+                self._select(self.fan_refs[tag])
+                return
+
+    def _fan_area(self):
+        canvas = self.fan_canvas
+        width, height = max(canvas.winfo_width(), 300), max(canvas.winfo_height(), 200)
+        return width * self.fan_zoom, height * self.fan_zoom
+
+    def _draw_fan(self):
+        self.fan_outdated = False
+        canvas = self.fan_canvas
+        view = canvas.xview()[0], canvas.yview()[0]
+        canvas.delete("all")
+        self.fan_refs = {}
+        self.fan_zoom_label.config(text=f"{round(self.fan_zoom * 100)} %")
+        width, height = self._fan_area()
+        canvas.configure(scrollregion=(0, 0, width, height))
+        person = self.document.person(self.selected_xref) if self.selected_xref else None
+        if person is None:
+            self.fan_info.config(text="")
+            canvas.create_text(width / 2, height / 2, text="Wähle links eine Person aus, um ihren Ahnenfächer anzuzeigen.",
+                               fill="#596579", font=("Segoe UI", 12))
+            return
+        radius = max(60, min(width / 2 - 12 * self.fan_zoom, height - 24 * self.fan_zoom))
+        cx, cy = width / 2, (height + radius) / 2
+        generations = self._fan_generations()
+        # Die Schrift wächst langsamer als der Fächer: hineinzoomen zeigt mehr von langen Namen
+        size = max(7, min(22, round((8 if generations > 6 else 9) * self.fan_zoom ** 0.5)))
+        font = tkfont.Font(family="Segoe UI", size=size)
+        bold = tkfont.Font(family="Segoe UI", size=size, weight="bold")
+        wedges = fan_layout(self.document, person.xref, generations, radius,
+                            char_width=font.measure("n"), line_height=font.metrics("linespace"))
+        step = font.metrics("linespace")
+        for wedge in wedges:
+            tag = f"wedge{wedge.number}"
+            points = [value for point in wedge.outline(cx, cy) for value in point]
+            canvas.create_polygon(points, fill=wedge.colour, outline="#94a3b8", tags=(tag,))
+            if wedge.lines:
+                x, y, angle = wedge.text_position(cx, cy)
+                top = -(len(wedge.lines) - 1) * step / 2
+                a = math.radians(angle)
+                for i, line in enumerate(wedge.lines):
+                    offset = top + i * step
+                    canvas.create_text(
+                        x + offset * math.sin(a), y + offset * math.cos(a), text=line, angle=angle, tags=(tag,),
+                        font=bold if i == 0 and wedge.generation < 4 else font, fill="#1f2937",
+                    )
+            if wedge.xref:
+                self.fan_refs[tag] = wedge.xref
+                canvas.tag_bind(tag, "<Enter>", lambda _event: self.fan_drag or canvas.config(cursor="hand2"))
+                canvas.tag_bind(tag, "<Leave>", lambda _event: self.fan_drag or canvas.config(cursor=""))
+        known = sum(1 for wedge in wedges if wedge.xref) - 1
+        self.fan_info.config(text=f"{known} von {2 ** generations - 2} Vorfahren in {generations - 1} Generationen bekannt")
+        canvas.xview_moveto(view[0])
+        canvas.yview_moveto(view[1])
+
+    def _print_fan(self):
+        person = self.document.person(self.selected_xref) if self.selected_xref else None
+        if person is None:
+            messagebox.showinfo("Kein Fächer", "Wähle zuerst eine Person aus.", parent=self.root)
+            return
+        radius = 520
+        wedges = fan_layout(self.document, person.xref, self._fan_generations(), radius, char_width=5.6, line_height=12.5)
+        title = f"Ahnenfächer von {person.given_first_name}"
+        self._open_page(html_page(title, fan_svg(wedges, radius), date.today(), print_now=True), "Drucken nicht möglich")
+
+    def _open_page(self, page, error_title):
+        try:
+            path = self.print_file()
+            path.write_text(page, encoding="utf-8", errors="replace")
+            opened = webbrowser.open(path.as_uri(), new=2)
+        except (OSError, webbrowser.Error) as error:
+            messagebox.showerror(error_title, str(error), parent=self.root)
+            return
+        if not opened:
+            messagebox.showerror(error_title, "Windows konnte keinen Browser öffnen.", parent=self.root)
+
+    def _build_places_tab(self, views):
+        tab = self.places_tab = ttk.Frame(views, padding=6)
+        views.add(tab, text="Orte")
+        tab.columnconfigure(0, weight=2)
+        tab.columnconfigure(2, weight=3)
+        tab.rowconfigure(1, weight=1)
+        bar = ttk.Frame(tab)
+        bar.grid(row=0, column=0, columnspan=4, sticky="ew", pady=(0, 6))
+        ttk.Label(bar, text="Suchen:").pack(side="left")
+        self.place_search = tk.StringVar()
+        self.place_search.trace_add("write", lambda *_args: self._show_places())
+        ttk.Entry(bar, textvariable=self.place_search, width=28).pack(side="left", padx=(4, 16))
+        ttk.Label(bar, text="Sortieren:").pack(side="left")
+        self.place_order = tk.StringVar(value="count")
+        for value, text in (("count", "Anzahl"), ("name", "Name"), ("period", "Zeitraum")):
+            ttk.Radiobutton(
+                bar, text=text, value=value, variable=self.place_order, style="Toolbutton", command=self._show_places,
+            ).pack(side="left", padx=(4, 0))
+        self.places = {}
+        self.place_list = ThemedTreeview(
+            tab, columns=("name", "count", "period"), show="headings", selectmode="browse", style="Birthday.Treeview"
+        )
+        for column, text, width, stretch, anchor in (
+            ("name", "Ort", 260, True, "w"), ("count", "Anz.", 50, False, "e"), ("period", "Zeitraum", 90, False, "center"),
+        ):
+            self.place_list.heading(column, text=text, anchor=anchor)
+            self.place_list.column(column, width=width, minwidth=width // 2, stretch=stretch, anchor=anchor)
+        scrollbar = ttk.Scrollbar(tab, orient="vertical", command=self.place_list.yview)
+        self.place_list.configure(yscrollcommand=scrollbar.set)
+        self.place_list.grid(row=1, column=0, sticky="nsew")
+        scrollbar.grid(row=1, column=1, sticky="ns", padx=(0, 8))
+        self.place_list.bind("<<TreeviewSelect>>", lambda _event: self._show_place())
+        self.place_list.bind("<Button-3>", self._place_menu)
+        self.place_list.bind("<F2>", lambda _event: self._rename_place())
+        self.place_note = ttk.Label(tab)
+        self.place_note.grid(row=2, column=0, sticky="w", pady=(6, 0))
+
+        detail = ttk.Frame(tab)
+        detail.grid(row=1, column=2, columnspan=2, sticky="nsew")
+        detail.columnconfigure(0, weight=1)
+        detail.rowconfigure(3, weight=1)
+        self.place_title = ttk.Label(detail, font=("Segoe UI", 12, "bold"))
+        self.place_title.grid(row=0, column=0, sticky="w")
+        self.place_info = ttk.Label(detail, foreground="#596579")
+        self.place_info.grid(row=1, column=0, sticky="w")
+        hint = ttk.Frame(detail)
+        hint.grid(row=2, column=0, sticky="ew", pady=(4, 6))
+        hint.columnconfigure(0, weight=1)
+        self.place_hint = ttk.Label(hint, foreground="#b45309", wraplength=420, justify="left")
+        self.place_hint.grid(row=0, column=0, sticky="w")
+        self.place_unify = ttk.Button(hint, text="Vereinheitlichen…", command=self._unify_places)
+        self.place_unify.grid(row=0, column=1, sticky="e")
+        self.place_unify.grid_remove()
+        self.place_events = ThemedTreeview(
+            detail, columns=("date", "kind", "person"), show="headings", selectmode="browse", style="Birthday.Treeview"
+        )
+        for column, text, width, stretch in (
+            ("date", "Datum", 110, False), ("kind", "Ereignis", 110, False), ("person", "Person", 260, True),
+        ):
+            self.place_events.heading(column, text=text, anchor="w")
+            self.place_events.column(column, width=width, minwidth=60, stretch=stretch, anchor="w")
+        event_scroll = ttk.Scrollbar(detail, orient="vertical", command=self.place_events.yview)
+        self.place_events.configure(yscrollcommand=event_scroll.set)
+        self.place_events.grid(row=3, column=0, sticky="nsew")
+        event_scroll.grid(row=3, column=1, sticky="ns")
+        self.place_event_refs = {}
+        self.place_events.bind("<<TreeviewSelect>>", self._place_event_selected)
+        self.place_events.bind("<Double-Button-1>", self._edit_place_event)
+        ttk.Label(
+            tab, foreground="#596579",
+            text="Klick wählt die Person aus, Doppelklick öffnet sie zum Bearbeiten. Rechtsklick auf einen Ort: umbenennen.",
+        ).grid(row=2, column=2, columnspan=2, sticky="w", pady=(6, 0))
+        self.place_similar = []
+
+    def _update_places(self):
+        self.places_outdated = False
+        self.places = {place.name: place for place in collect_places(self.document)}
+        self._show_places()
+
+    def _show_places(self):
+        if not hasattr(self, "place_list"):
+            return
+        selected = self._selected_place()
+        query = self.place_search.get().strip().casefold()
+        shown = [place for place in self.places.values() if query in place.name.casefold()]
+        self.place_list.delete(*self.place_list.get_children())
+        for place in sort_places(shown, self.place_order.get()):
+            self.place_list.insert("", "end", iid=place.name, values=(place.name, len(place.events), place.period))
+        events = sum(len(place.events) for place in self.places.values())
+        places = "1 Ort" if len(self.places) == 1 else f"{len(self.places)} Orte"
+        found = f"{len(shown)} von {places}" if query else places
+        self.place_note.config(text=f"{found} · {events} {'Ereignis' if events == 1 else 'Ereignisse'} mit Ort")
+        if selected and self.place_list.exists(selected):
+            self.place_list.selection_set(selected)
+            self.place_list.see(selected)
+        self._show_place()
+
+    def _selected_place(self):
+        selection = self.place_list.selection()
+        return selection[0] if selection else None
+
+    def _show_place(self):
+        name = self._selected_place()
+        place = self.places.get(name) if name else None
+        self.place_events.delete(*self.place_events.get_children())
+        self.place_event_refs = {}
+        self.place_similar = []
+        if not place:
+            self.place_title.config(text="Ort auswählen" if self.places else "Keine Orte eingetragen")
+            self.place_info.config(text="")
+            self.place_hint.config(text="")
+            self.place_unify.grid_remove()
+            return
+        count = len(place.events)
+        self.place_title.config(text=place.name)
+        self.place_info.config(text=f"{count} {'Ereignis' if count == 1 else 'Ereignisse'}"
+                               + (f", {place.period}" if place.period else ""))
+        for event in place.events:
+            row = self.place_events.insert("", "end", values=(event.date or "–", event.kind, event.label))
+            self.place_event_refs[row] = event.ref
+        self.place_similar = similar(place.name, list(self.places))
+        if self.place_similar:
+            names = ", ".join(f"{other} ({len(self.places[other].events)})" for other in self.place_similar)
+            self.place_hint.config(text=f"Ähnliche Schreibweisen: {names}")
+            self.place_unify.grid()
+        else:
+            self.place_hint.config(text="")
+            self.place_unify.grid_remove()
+
+    def _place_event_selected(self, _event=None):
+        selection = self.place_events.selection()
+        if selection and self.place_event_refs.get(selection[0]):
+            self._select(self.place_event_refs[selection[0]])
+
+    def _edit_place_event(self, event):
+        ref = self.place_event_refs.get(self.place_events.identify_row(event.y))
+        if ref:
+            self._select(ref)
+            self._edit_person()
+
+    def _place_menu(self, event):
+        row = self.place_list.identify_row(event.y)
+        if not row:
+            return
+        self.place_list.selection_set(row)
+        menu = tk.Menu(self.root, tearoff=False)
+        menu.add_command(label="Umbenennen…", command=self._rename_place)
+        if similar(row, list(self.places)):
+            menu.add_command(label="Vereinheitlichen…", command=self._unify_places)
+        menu.tk_popup(event.x_root, event.y_root)
+
+    def _rename_place(self):
+        name = self._selected_place()
+        if name:
+            self._apply_place_dialog("Ort umbenennen", [name], choose=False)
+
+    def _unify_places(self):
+        name = self._selected_place()
+        if name:
+            names = sorted([name] + similar(name, list(self.places)), key=lambda other: -len(self.places[other].events))
+            self._apply_place_dialog("Schreibweisen vereinheitlichen", names, choose=True)
+
+    def _apply_place_dialog(self, title, names, choose):
+        counts = {name: len(self.places[name].events) for name in names}
+        result = PlaceDialog(self.root, title, names, counts, choose).result
+        if not result:
+            return
+        old, new = result
+        selected = self.selected_xref
+
+        def action():
+            rename_place(self.document, old, new)
+            return selected
+
+        self._change("Ort umbenennen" if len(old) == 1 else "Orte vereinheitlichen", action)
+        self._update_places()
+        if self.place_list.exists(new):
+            self.place_list.selection_set(new)
+            self.place_list.see(new)
+
     def _update_check(self):
         """Die Prüfung läuft erst, wenn ihr Reiter sichtbar ist."""
-        self.check_outdated = self.statistics_outdated = True
+        self.check_outdated = self.statistics_outdated = self.places_outdated = True
         self._refresh_visible_tab()
 
     def _refresh_visible_tab(self):
@@ -1001,6 +1458,10 @@ class FamilyTreeApp:
             self._draw_descendant_tree()
         if self.statistics_outdated and visible == str(self.statistics_tab):
             self._update_statistics()
+        if self.places_outdated and visible == str(self.places_tab):
+            self._update_places()
+        if self.fan_outdated and visible == str(self.fan_tab):
+            self._draw_fan()
 
     def _run_check(self):
         self.check_outdated = False
@@ -1066,7 +1527,7 @@ class FamilyTreeApp:
         ttk.Style(self.root).configure(
             "Birthday.Treeview", rowheight=tkfont.nametofont("TkDefaultFont").metrics("linespace") + 8
         )
-        self.birthday_list = ttk.Treeview(
+        self.birthday_list = ThemedTreeview(
             tab, columns=("day", "name", "year", "age"), show="headings", selectmode="browse", style="Birthday.Treeview"
         )
         for column, text, width, stretch, anchor in (
@@ -1143,7 +1604,7 @@ class FamilyTreeApp:
         self.relation_title.grid(row=1, column=0, columnspan=2, sticky="ew")
         self.relation_details = ttk.Label(tab, justify="left")
         self.relation_details.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(2, 6))
-        self.relation_canvas = tk.Canvas(tab, background="#E8E8E8", highlightthickness=0)
+        self.relation_canvas = ThemedCanvas(tab, background="#E8E8E8", highlightthickness=0)
         x_scroll = ttk.Scrollbar(tab, orient="horizontal", command=self.relation_canvas.xview)
         y_scroll = ttk.Scrollbar(tab, orient="vertical", command=self.relation_canvas.yview)
         self.relation_canvas.configure(xscrollcommand=x_scroll.set, yscrollcommand=y_scroll.set)
@@ -1273,6 +1734,7 @@ class FamilyTreeApp:
         self._draw_tree()
         self._draw_ancestor_tree()
         self._refresh_descendants()
+        self._refresh_fan()
 
     def _list_selected(self, _event=None):
         selection = self.people_list.curselection()
@@ -1293,6 +1755,7 @@ class FamilyTreeApp:
         self._draw_tree()
         self._draw_ancestor_tree()
         self._refresh_descendants()
+        self._refresh_fan()
 
     def _update_details(self):
         person = self.document.person(self.selected_xref) if self.selected_xref else None
@@ -1324,7 +1787,7 @@ class FamilyTreeApp:
         self.biography.insert("1.0", text or "Keine Biografie vorhanden.")
         for index, (start, end, url) in enumerate(find_web_links(text)):
             tag = f"bio_link_{index}"
-            self.biography.tag_configure(tag, foreground="#0563b1", underline=True)
+            self.biography.tag_configure(tag, foreground=theme.color("#0563b1"), underline=True)
             self.biography.tag_bind(
                 tag,
                 "<Button-1>",
@@ -1758,6 +2221,23 @@ class FamilyTreeApp:
             self.print_folder = tempfile.TemporaryDirectory(prefix="familienbaum-", ignore_cleanup_errors=True)
         self.print_count += 1
         return Path(self.print_folder.name) / f"druck-{self.print_count}.html"
+
+    def _choose_design(self):
+        theme.save_mode(self.design.get())
+        self._apply_design()
+        self._changed(self.selected_xref)
+
+    def _apply_design(self):
+        theme.apply(self.root, theme.wants_dark(self.design.get()))
+        # Eigene Stile gelten je Thema und müssen nach dem Wechsel neu gesetzt werden.
+        ttk.Style(self.root).configure(
+            "Birthday.Treeview", rowheight=tkfont.nametofont("TkDefaultFont").metrics("linespace") + 8
+        )
+
+    def _design_dialog(self, event):
+        if isinstance(event.widget, tk.Toplevel) and theme.is_dark() and not getattr(event.widget, "_themed", False):
+            event.widget._themed = True
+            theme.recolor_window(event.widget)
 
     def _about(self):
         messagebox.showinfo(

@@ -7,7 +7,7 @@ from decoding import decode_gedcom
 
 
 APP_NAME = "Gedcom Viewer"
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.2.0"
 LINE_PATTERN = re.compile(r"^(\d+)\s+(?:(@[^@\s]+@)\s+)?([A-Za-z0-9_]+)(?:\s(.*))?$")
 # Bei Fließtext gehören führende Leerzeichen zum Inhalt (z. B. "CONC  in Berlin").
 TEXT_TAGS = {"CONC", "CONT", "NOTE", "TEXT"}
