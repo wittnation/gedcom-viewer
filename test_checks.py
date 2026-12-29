@@ -95,6 +95,40 @@ class CheckTests(unittest.TestCase):
         self.assertIn("Sterbeeintrag", found["B"])
         self.assertNotIn("C", found)
 
+    def test_baptism_and_burial_in_order(self):
+        def found(*lines, **dates):
+            return issues(person("A", **dates) + list(lines))
+        self.assertIn("Taufe (1 JAN 1900) liegt vor der Geburt (5 JAN 1900)",
+                      found("1 CHR", "2 DATE 1 JAN 1900", birth="5 JAN 1900")[0][1])
+        self.assertIn("Beerdigung (1 MAR 1950) liegt vor dem Tod (5 MAR 1950)",
+                      found("1 BURI", "2 DATE 1 MAR 1950", birth="1900", death="5 MAR 1950")[0][1])
+        self.assertIn("Einäscherung (1880) liegt vor der Geburt", found("1 CREM", "2 DATE 1880", birth="1900")[0][1])
+        self.assertEqual([], found("1 BAPM", "2 DATE JAN 1900", "1 BURI", "2 DATE ABT 1950", birth="5 JAN 1900", death="1950"))
+
+    def test_siblings_born_too_close(self):
+        def found(first, second, sex="F"):
+            return issues(person("M", sex, "1870", "1940"), person("K1", birth=first), person("K2", birth=second),
+                          family("F1", "1 WIFE @M@", "1 CHIL @K1@"), family("F2", "1 WIFE @M@", "1 CHIL @K2@"))
+        result = found("1 JAN 1900", "1 MAY 1900")
+        self.assertEqual("K2", result[0][0])
+        self.assertIn("weniger als ein halbes Jahr nach dem Geschwister K1 X (1 JAN 1900), Mutter M X", result[0][1])
+        self.assertEqual([], found("28 FEB 1900", "1 MAR 1900"), "Zwillinge über den Monatswechsel")
+        self.assertEqual([], found("1 JAN 1900", "1 AUG 1900"))
+        self.assertEqual([], found("1900", "MAY 1900"), "nur genaue Daten")
+        self.assertEqual([], found("1 JAN 1900", "1 MAY 1900", sex="M"), "Väter nicht")
+
+    def test_couple_without_marriage_where_file_records_marriages(self):
+        people = [person(ref, sex) for ref, sex in (("A", "M"), ("B", "F"), ("C", "M"), ("D", "F"), ("E", "M"),
+                                                   ("G", "F"), ("H", "M"), ("J", "F"))]
+        couples = [family("F1", "1 HUSB @A@", "1 WIFE @B@", "1 MARR"), family("F2", "1 HUSB @C@", "1 WIFE @D@", "1 MARR"),
+                   family("F3", "1 HUSB @E@", "1 WIFE @G@", "1 MARR"), family("F4", "1 HUSB @H@", "1 WIFE @J@")]
+        found = [item for item in issues(*people, *couples, category=MISSING) if "Hochzeit" in item[1]]
+        self.assertEqual([("J", "Fehlt: Hochzeitseintrag mit H X (die meisten Paare der Datei haben einen; "
+                                "ohne ihn steht das Paar im Familienbuch als Partner)")], found)
+        couples[0] = family("F1", "1 HUSB @A@", "1 WIFE @B@")
+        self.assertFalse(any("Hochzeit" in text for _ref, text in issues(*people, *couples, category=MISSING)),
+                         "Datei trägt Hochzeiten kaum ein")
+
     def test_sorts_by_surname_then_given_name(self):
         text = "0 HEAD\n" + "".join(
             f"0 @I{index}@ INDI\n1 NAME {name}\n"

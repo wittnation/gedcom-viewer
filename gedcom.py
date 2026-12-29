@@ -7,7 +7,7 @@ from decoding import decode_gedcom
 
 
 APP_NAME = "Gedcom Viewer"
-APP_VERSION = "1.3.0"
+APP_VERSION = "1.3.1"
 LINE_PATTERN = re.compile(r"^(\d+)\s+(?:(@[^@\s]+@)\s+)?([A-Za-z0-9_]+)(?:\s(.*))?$")
 # Bei Fließtext gehören führende Leerzeichen zum Inhalt (z. B. "CONC  in Berlin").
 TEXT_TAGS = {"CONC", "CONT", "NOTE", "TEXT"}
@@ -16,6 +16,9 @@ POINTER_PATTERN = re.compile(r"^@[^@\s]+@$")
 NO_PARTNERS = "_NOPARTNER"
 # Angaben zu einer Ehe, die beim Löschen der Beziehung wegfallen
 MARRIAGE_TAGS = ("MARR", "MARB", "MARC", "MARL", "MARS", "ENGA", "DIV", "DIVF", "ANUL")
+# Haben so viele Paare einen Heiratseintrag (wie in WikiTree-Dateien), ist ein Paar ohne ihn nicht verheiratet.
+# Darunter trägt das Programm Heiraten offenbar nicht verlässlich ein, und jedes Paar zählt als Ehe.
+MARRIAGE_RECORDED_SHARE = 0.75
 SPACED_XREF_PATTERN = re.compile(r"^(0)\s+(@[^@]*\s[^@]*@)\s+([A-Za-z0-9_]+.*)$")
 SPACED_POINTER_PATTERN = re.compile(r"^@[^@#\s][^@]*\s[^@]*@$|^@\s+[^@#\s]+\s*@$")
 GLUED_LEVEL_PATTERN = re.compile(r"^(\d)([A-Z_][A-Z0-9_]{2,}(?:\s.*)?)$")
@@ -961,3 +964,16 @@ def new_document() -> GedcomDocument:
         ]),
         GedcomLine(0, "TRLR"),
     ])
+
+
+def marriage_families(document) -> set[str]:
+    """Kennungen der Familien, die als Ehe gelten.
+
+    Ein Paar mit Heiratseintrag (MARR, auch ohne Datum, oder Scheidung usw.) ist verheiratet. Ohne ihn nur dann,
+    wenn die Datei Heiraten nicht verlässlich einträgt (weniger als MARRIAGE_RECORDED_SHARE der Paare)."""
+    couples = [family for family in document.families
+               if family.is_couple and len(set(family.refs("HUSB") + family.refs("WIFE"))) == 2]
+    recorded = {family.xref for family in couples if any(family.record.first(tag) for tag in MARRIAGE_TAGS)}
+    if couples and len(recorded) >= MARRIAGE_RECORDED_SHARE * len(couples):
+        return recorded
+    return {family.xref for family in couples}

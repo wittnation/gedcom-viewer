@@ -369,6 +369,33 @@ class TextStyleTests(unittest.TestCase):
         self.assertIn("Einziger Sohn von Erna 1 und Paul Erst:", html, "der Vater bleibt beim Kind")
         self.assertIn("<b>Alt,</b> Max", html)
 
+    def test_marriage_needs_record_where_file_records_marriages(self):
+        # Erna war mit Hans verheiratet (MARR ohne Datum) und hat einen Sohn mit Paul, ohne Heiratseintrag.
+        # Die anderen Paare der Datei haben MARR: also gilt ein Paar ohne MARR nicht als Ehe.
+        people = ("0 @T@ INDI\n1 NAME Erna /Alt/\n1 SEX F\n1 DEAT\n1 FAMS @F1@\n1 FAMS @F2@\n"
+                  "0 @H@ INDI\n1 NAME Hans /Wald/\n1 SEX M\n1 DEAT\n1 FAMS @F1@\n"
+                  "0 @A@ INDI\n1 NAME Paul /Erst/\n1 SEX M\n1 DEAT\n1 FAMS @F2@\n"
+                  "0 @K@ INDI\n1 NAME Max /Alt/\n1 SEX M\n1 DEAT\n1 FAMC @F2@\n")
+        others = "".join(f"0 @M{i}@ INDI\n1 NAME M /X{i}/\n0 @W{i}@ INDI\n1 NAME W /Y{i}/\n"
+                         f"0 @G{i}@ FAM\n1 HUSB @M{i}@\n1 WIFE @W{i}@\n1 MARR\n" for i in range(3))
+        families = ("0 @F1@ FAM\n1 HUSB @H@\n1 WIFE @T@\n1 MARR\n"
+                    "0 @F2@ FAM\n1 HUSB @A@\n1 WIFE @T@\n1 CHIL @K@\n")
+        document = GedcomDocument.parse("0 HEAD\n" + people + others + families + "0 TRLR\n")
+        html = FamilyBook(Exporter(document, date(2026, 1, 1)), "@T@", BookOptions(scope=DESCENDANTS)).html()
+        self.assertIn("Erna, verh. Wald, * …, † …, ∞ … Hans <b>Wald</b>, * …, † …, Partner: Paul <b>Erst</b>", html)
+        self.assertNotIn("∞ Paul", html)
+        self.assertNotIn("II.", html)
+        self.assertIn("Einziger Sohn von Erna 1 und Paul Erst:", html)
+        tables = FamilyBook(Exporter(document, date(2026, 1, 1)), "@T@",
+                            BookOptions(scope=DESCENDANTS, style=TABLES)).html()
+        self.assertIn("Paul Erst · ohne Ehe", tables)
+
+        # Trägt die Datei Heiraten kaum ein, zählt jedes Paar wie bisher als Ehe.
+        lenient = GedcomDocument.parse("0 HEAD\n" + people + others.replace("1 MARR\n", "") + families + "0 TRLR\n")
+        html = FamilyBook(Exporter(lenient, date(2026, 1, 1)), "@T@", BookOptions(scope=DESCENDANTS)).html()
+        self.assertIn("∞ II. … Paul <b>Erst</b>", html)
+        self.assertNotIn("Partner:", html)
+
 
 if __name__ == "__main__":
     unittest.main()

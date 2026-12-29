@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import date
 
 from birthdays import DAYS_IN_MONTH, MAX_AGE, MONTH_NUMBERS
-from gedcom import GedcomDocument
+from gedcom import GedcomDocument, marriage_families
 from relationship import RelationshipFinder
 
 CONFLICT, DUPLICATE, MISSING = "Widersprüche", "Mögliche Doppelte", "Fehlende Angaben"
@@ -14,6 +14,10 @@ MIN_PARENT_AGE = 14
 MAX_MOTHER_AGE = 55
 MAX_FATHER_AGE = 80
 ABOUT_YEARS = 5
+TWIN_DAYS = 2  # Zwillinge können an aufeinanderfolgenden Tagen geboren sein
+MIN_SIBLING_GAP = 0.5  # zwei Geburten derselben Mutter liegen mindestens ein halbes Jahr auseinander
+BAPTISMS = (("CHR", "Taufe"), ("BAPM", "Taufe"))
+BURIALS = (("BURI", "Beerdigung"), ("CREM", "Einäscherung"))
 
 SINGLE_DATE = re.compile(
     r"^(?:(?:(\d{1,2})\.?\s+)?([A-ZÄ]{3})[A-ZÄ]*\.?\s+)?(\d{3,4})(?:/(\d{2}))?$", re.IGNORECASE
@@ -118,6 +122,16 @@ def check_document(document: GedcomDocument, today: date) -> list[Issue]:
         elif death[0] - birth[1] > MAX_AGE:
             add(CONFLICT, ref, f"Wäre über {MAX_AGE} Jahre alt geworden ({person.event_value('BIRT', 'DATE')} bis {person.event_value('DEAT', 'DATE')})")
 
+        for events, before, tag_before, label in ((BAPTISMS, birth, "BIRT", "der Geburt"),
+                                                  (BURIALS, death, "DEAT", "dem Tod"),
+                                                  (BURIALS, birth, "BIRT", "der Geburt")):
+            for tag, event in events:
+                text = person.event_value(tag, "DATE")
+                found = date_range(text) if text else None
+                if found and found[1] < before[0]:
+                    add(CONFLICT, ref, f"{event} ({text}) liegt vor {label} ({person.event_value(tag_before, 'DATE')})")
+                    break
+
         missing = []
         if not person.event_value("BIRT", "DATE"):
             missing.append("Geburtsdatum")
@@ -172,6 +186,28 @@ def check_document(document: GedcomDocument, today: date) -> list[Issue]:
             elif married[0] > deaths[spouse][1]:
                 add(CONFLICT, spouse, f"Hochzeit ({marriage_date.value}) liegt nach dem Tod")
 
+    couples = [family for family in document.families
+               if family.is_couple and len(set(family.refs("HUSB") + family.refs("WIFE"))) == 2]
+    marriages = marriage_families(document)
+    for family in couples:
+        spouses = [ref for ref in dict.fromkeys(family.refs("WIFE") + family.refs("HUSB")) if ref in people]
+        if family.xref not in marriages and len(spouses) == 2:
+            add(MISSING, spouses[0], f"Fehlt: Hochzeitseintrag mit {name(spouses[1])} (die meisten Paare "
+                                     "der Datei haben einen; ohne ihn steht das Paar im Familienbuch als Partner)")
+
+    for ref, person in people.items():
+        sex = person.sex.strip().upper()
+        if sex != "F" and not (sex != "M" and any(ref in family.refs("WIFE") for family in document.families)):
+            continue
+        exact = sorted((births[child][0], child) for child in dict.fromkeys(finder.children.get(ref, []))
+                       if child in people and births[child][0] == births[child][1])
+        for (earlier, sibling), (later, child) in zip(exact, exact[1:]):
+            days = (_as_date(later) - _as_date(earlier)).days
+            if TWIN_DAYS < days < MIN_SIBLING_GAP * 365:
+                add(CONFLICT, child, f"Geboren ({people[child].event_value('BIRT', 'DATE')}) weniger als ein halbes "
+                                     f"Jahr nach dem Geschwister {name(sibling)} "
+                                     f"({people[sibling].event_value('BIRT', 'DATE')}), Mutter {name(ref)}")
+
     for ref in _people_in_cycles(finder):
         add(CONFLICT, ref, "Ist über die Eltern-Verknüpfungen eigener Vorfahre")
 
@@ -196,6 +232,14 @@ def check_document(document: GedcomDocument, today: date) -> list[Issue]:
         people[issue.xref].sort_key if issue.xref else ("", ""),
     ))
     return issues
+
+
+def _as_date(moment: float) -> date:
+    """Kehrt _moment für ein genaues Datum um."""
+    year = int(moment)
+    months = (moment - year) * 12
+    month = int(months + 1e-9)
+    return date(year, month + 1, round((months - month) * 31) + 1)
 
 
 def _parent_conflict(parent_birth, parent_death, child_birth, mother, parent_name):

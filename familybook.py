@@ -10,7 +10,7 @@ from html import escape
 from descendants import descendant_tree
 from export import MAX_LISTED_DESCENDANTS, STYLE, Exporter, _link_text, _table
 from fan import generation_of, layout as fan_layout, parents as parent_links, svg as fan_svg
-from gedcom import APP_NAME
+from gedcom import APP_NAME, marriage_families
 from checks import date_range
 from places import FAMILY_EVENTS, PERSON_EVENTS, _fold, _year
 
@@ -90,6 +90,7 @@ class FamilyBook:
         self.options = options
         self.root = root if options.scope != EVERYONE else None
         self.limited = False
+        self.marriages = marriage_families(self.document)
         self.groups: list[tuple[str, tuple, list]] = []  # (Elternteil, andere Elternteile, Kinder) bei Nachfahren
         self.entries = self._collect()
         self.numbers = {entry.ref: entry.number for entry in self.entries}
@@ -488,7 +489,7 @@ class FamilyBook:
     def _partners(self, ref) -> list[str]:
         """Ehepartner in zeitlicher Folge: nach Heiratsdatum, ersatzweise nach der Geburt des ersten Kindes.
         Ehen ohne jedes Datum bleiben in der Reihenfolge der Datei und stehen am Ende."""
-        partners = self.finder.partners.get(ref, [])
+        partners = [x for x in self.finder.partners.get(ref, []) if self._married(ref, x)]
         if len(partners) < 2:
             return list(partners)
 
@@ -549,15 +550,20 @@ class FamilyBook:
             texts.append(text)
         return texts
 
+    def _married(self, ref, partner) -> bool:
+        return any(family.xref in self.marriages for family in self.document.families
+                   if ref in family.refs("HUSB") + family.refs("WIFE") and partner in family.refs("HUSB") + family.refs("WIFE"))
+
     def _co_parents(self, ref) -> list[str]:
-        """Andere Elternteile gemeinsamer Kinder, mit denen keine Beziehung eingetragen ist."""
-        partners = set(self.finder.partners.get(ref, []))
+        """Partner ohne Ehe: Paare ohne Heiratseintrag (wo die Datei Heiraten verlässlich einträgt) und Eltern
+        gemeinsamer Kinder, deren Beziehung gelöscht wurde."""
+        married = set(self._partners(ref))
         found = []
         for family in self.document.families:
             spouses = family.refs("HUSB") + family.refs("WIFE")
-            if family.is_couple or ref not in spouses:
+            if ref not in spouses or family.xref in self.marriages:
                 continue
-            found += [x for x in spouses if x != ref and x in self.exporter.people and x not in partners]
+            found += [x for x in spouses if x != ref and x in self.exporter.people and x not in married]
         return list(dict.fromkeys(found))
 
     def _children_note(self, ref):
@@ -805,3 +811,4 @@ def ancestor_slots(document, xref: str, generations: int | None) -> dict[int, st
                     expanded.add(parent)
                     queue.append(2 * number + offset)
     return slots
+
