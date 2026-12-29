@@ -30,7 +30,7 @@ Alle Daten bleiben auf dem eigenen Rechner. Die App überträgt nichts ins Inter
 
 - GEDCOM-Dateien (`.ged`, `.gedcom`) öffnen, als GEDCOM speichern und neue Dateien erstellen
 - Personenliste durchsuchen und Familienbeziehungen in einer anklickbaren Übersicht ansehen
-- Familienansicht in einem eigenen Reiter sowie horizontalen Vorfahrenbaum für bis zu sechs Generationen
+- Familienansicht in einem eigenen Reiter sowie horizontalen Vorfahrenbaum für bis zu sechs Generationen; die gewählte Person steht in der Mitte, das Mausrad blättert hoch und runter, mit Umschalttaste nach links und rechts
 - Reiter „Nachfahren“: Kinder, Enkel und weitere Generationen (bis zu zwölf) mit Partnern als Baum; höchstens 400 Personen auf einmal
 - Reiter „Beziehung“: zwei Personen auswählen und sehen, wie sie verwandt oder über Partner verbunden sind, mit Bezeichnung und anklickbarem Weg
 - Reiter „Geburtstage“: Geburtstage nach Monat und Tag sortiert, mit Alter oder Sterbejahr; Personen ohne Sterbeeintrag gelten ab 110 Jahren als vermutlich verstorben

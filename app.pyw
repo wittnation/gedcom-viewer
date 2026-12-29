@@ -1046,6 +1046,7 @@ class FamilyTreeApp:
         x_scroll.grid(row=1, column=0, sticky="ew")
         chart_frame.rowconfigure(0, weight=1)
         chart_frame.columnconfigure(0, weight=1)
+        self._bind_wheel(self.canvas)
 
         details = ttk.Frame(self.content_panes, padding=(0, 8, 0, 0))
         summary = ttk.Frame(details)
@@ -1092,6 +1093,7 @@ class FamilyTreeApp:
         ancestor_x_scroll.grid(row=1, column=0, sticky="ew")
         ancestor_tab.rowconfigure(0, weight=1)
         ancestor_tab.columnconfigure(0, weight=1)
+        self._bind_wheel(self.ancestor_canvas)
         self._build_fan_tab(views)
         self._build_descendant_tab(views)
         self._build_relation_tab(views)
@@ -1110,13 +1112,19 @@ class FamilyTreeApp:
         x_scroll.grid(row=row + 1, column=0, sticky="ew")
         tab.rowconfigure(row, weight=1)
         tab.columnconfigure(0, weight=1)
-        canvas.bind("<MouseWheel>", lambda event: self._scroll_wheel(canvas, event))
+        self._bind_wheel(canvas)
         return canvas
 
+    def _bind_wheel(self, canvas):
+        """Mausrad blättert hoch und runter, mit gedrückter Umschalttaste nach links und rechts."""
+        canvas.bind("<MouseWheel>", lambda event: self._scroll_wheel(canvas, event))
+        canvas.bind("<Shift-MouseWheel>", lambda event: self._scroll_wheel(canvas, event, sideways=True))
+
     @staticmethod
-    def _scroll_wheel(canvas, event):
-        if canvas.yview() != (0.0, 1.0):
-            canvas.yview_scroll(-1 if event.delta > 0 else 1, "units")
+    def _scroll_wheel(canvas, event, sideways=False):
+        view, scroll = (canvas.xview, canvas.xview_scroll) if sideways else (canvas.yview, canvas.yview_scroll)
+        if view() != (0.0, 1.0):
+            scroll(-1 if event.delta > 0 else 1, "units")
 
     def _build_descendant_tab(self, views):
         tab = self.descendant_tab = ttk.Frame(views, padding=6)
@@ -2118,6 +2126,16 @@ class FamilyTreeApp:
                 )
         for ref, (x, y) in positions.items():
             self._person_card(valid[ref], x, y, ref == person.xref)
+        self._center_tree(center, width)
+
+    def _center_tree(self, x, width):
+        """Schiebt die Ansicht so, dass die gewählte Person in der Mitte steht; Kinder erreicht man durch Scrollen."""
+        visible = self.canvas.winfo_width()
+        if visible <= 1:
+            self.root.after_idle(lambda: self.canvas.winfo_width() > 1 and self._center_tree(x, width))
+            return
+        self.canvas.xview_moveto(max(0.0, (x - visible / 2) / width))
+        self.canvas.yview_moveto(0)
 
     def _draw_ancestor_tree(self):
         self.ancestor_canvas.delete("all")
