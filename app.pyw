@@ -17,6 +17,7 @@ from descendants import arrange, descendant_tree, node_notes, tree_summary
 from export import Exporter, csv_text, html_page, list_body
 import familybook
 import pdfprint
+import wordexport
 from fan import MAX_GENERATIONS, MIN_GENERATIONS, layout as fan_layout, svg as fan_svg
 from gedcom import APP_NAME, APP_VERSION, EditableNote, GedcomDocument, find_web_links, new_document
 from history import History, Snapshot, backup_folder, create_backup
@@ -610,8 +611,11 @@ class ExportDialog(tk.Toplevel):
         self.csv_button = ttk.Button(buttons, text="Für Excel speichern…", command=self._save_csv)
         self.csv_button.pack(side="right", padx=8)
         ttk.Button(buttons, text="Als Seite speichern…", command=self._save_html).pack(side="right")
+        self.word_button = ttk.Button(buttons, text="Als Word speichern…", command=self._save_word)
+        self.word_button.pack(side="right", padx=8)
         self.pdf_button = ttk.Button(buttons, text="Als PDF speichern…", command=self._save_pdf)
-        self.pdf_button.pack(side="right", padx=8)
+        self.pdf_button.pack(side="right")
+        ttk.Frame(buttons, width=8).pack(side="right")
         ttk.Button(buttons, text="Drucken…", command=self._print).pack(side="right")
         self.bind("<Escape>", lambda _event: self.destroy())
         self._update_controls()
@@ -780,35 +784,48 @@ class ExportDialog(tk.Toplevel):
         if not browser:
             messagebox.showerror("PDF nicht möglich", "Für PDF wird Microsoft Edge oder Google Chrome benötigt.", parent=self)
             return
-        title, page = self._page()
-        path = filedialog.asksaveasfilename(
-            parent=self, title="Als PDF speichern",
-            initialfile=re.sub(r'[<>:"/\\|?*\s]+', " ", title).strip() + ".pdf",
-            defaultextension=".pdf", filetypes=[("PDF-Dokument", "*.pdf")],
-        )
-        if not path:
-            return
-        try:
+
+        def convert(page, path):
             source = self.app.print_file()
             source.write_text(page, encoding="utf-8", errors="replace")
-        except OSError as error:
-            messagebox.showerror("PDF nicht möglich", str(error), parent=self)
+            pdfprint.html_to_pdf(source, path, browser)
+
+        self._save_converted(self.pdf_button, "PDF", ".pdf", "PDF-Dokument", convert)
+
+    def _save_word(self):
+        """Die Seite über Microsoft Word als .docx, zum Weiterbearbeiten."""
+        if not wordexport.find_word():
+            messagebox.showerror("Word nicht möglich", "Dafür muss Microsoft Word installiert sein.", parent=self)
+            return
+        self._save_converted(self.word_button, "Word", ".docx", "Word-Dokument", wordexport.html_to_docx)
+
+    def _save_converted(self, button, label, extension, file_type, convert):
+        """Speichert die Seite im Hintergrund über ein anderes Programm (Edge oder Word)."""
+        title, page = self._page()
+        path = filedialog.asksaveasfilename(
+            parent=self, title=f"Als {label} speichern",
+            initialfile=re.sub(r'[<>:"/\\|?*\s]+', " ", title).strip() + extension,
+            defaultextension=extension, filetypes=[(file_type, "*" + extension)],
+        )
+        if not path:
             return
         result = {}
 
         def work():
             try:
-                pdfprint.html_to_pdf(source, path, browser)
+                convert(page, path)
             except OSError as error:
                 result["error"] = error
 
         worker = threading.Thread(target=work, daemon=True)
         worker.start()
-        self.pdf_button.config(state="disabled", text="PDF wird erstellt…")
+        text = button.cget("text")
+        button.config(state="disabled", text=f"{label} wird erstellt…")
         self.config(cursor="watch")
 
         # Über das Hauptfenster warten: der Dialog darf in der Zwischenzeit geschlossen werden.
         root = self.app.root
+        failed = f"{label} nicht möglich"
 
         def wait():
             if worker.is_alive():
@@ -816,13 +833,13 @@ class ExportDialog(tk.Toplevel):
                 return
             if not self.winfo_exists():
                 if "error" in result:
-                    messagebox.showerror("PDF nicht möglich", str(result["error"]), parent=root)
+                    messagebox.showerror(failed, str(result["error"]), parent=root)
                 return
-            self.pdf_button.config(state="normal", text="Als PDF speichern…")
+            button.config(state="normal", text=text)
             self.config(cursor="")
             if "error" in result:
-                messagebox.showerror("PDF nicht möglich", str(result["error"]), parent=self)
-            elif messagebox.askyesno("PDF gespeichert", f"Gespeichert unter:\n{path}\n\nJetzt öffnen?", parent=self):
+                messagebox.showerror(failed, str(result["error"]), parent=self)
+            elif messagebox.askyesno(f"{label} gespeichert", f"Gespeichert unter:\n{path}\n\nJetzt öffnen?", parent=self):
                 try:
                     os.startfile(path)
                 except OSError as error:
