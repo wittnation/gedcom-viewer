@@ -2,6 +2,7 @@ import math
 import os
 import re
 import tempfile
+import threading
 import tkinter as tk
 import webbrowser
 from datetime import date
@@ -14,10 +15,12 @@ from birthdays import MONTHS, collect_birthdays
 from checks import CATEGORIES, check_document
 from descendants import arrange, descendant_tree, node_notes, tree_summary
 from export import Exporter, csv_text, html_page, list_body
+import familybook
+import pdfprint
 from fan import MAX_GENERATIONS, MIN_GENERATIONS, layout as fan_layout, svg as fan_svg
 from gedcom import APP_NAME, APP_VERSION, EditableNote, GedcomDocument, find_web_links, new_document
 from history import History, Snapshot, backup_folder, create_backup
-from places import collect_places, rename_place, similar, sort_places
+from places import _fold, collect_places, rename_place, similar, sort_places
 from relationship import CHILD, PARENT, PARTNER, RelationshipFinder
 from stats import collect_statistics
 import theme
@@ -25,7 +28,7 @@ from theme import ThemedCanvas, ThemedTreeview
 
 
 class PersonDialog(tk.Toplevel):
-    def __init__(self, parent, title, document=None, initial=None, allow_relationships=True):
+    def __init__(self, parent, title, document=None, initial=None, allow_relationships=True, initial_values=None):
         super().__init__(parent)
         self.title(title)
         self.resizable(True, True)
@@ -51,6 +54,9 @@ class PersonDialog(tk.Toplevel):
         self.child_rows = []
         self.choice_names = {}
         self.choice_refs = {}
+        # Vater und Mutter: Kennung, "new:n" für eine neue Person oder None
+        self.initial_parents = document.birth_parents(person.xref) if person and document else (None, None)
+        self.parents = list(self.initial_parents)
         given, surname = person.name_parts if person else ("", "")
         values = {
             "Vorname": given,
@@ -62,6 +68,7 @@ class PersonDialog(tk.Toplevel):
             "Sterbedatum": person.event_value("DEAT", "DATE") if person else "",
             "Sterbeort": person.event_value("DEAT", "PLAC") if person else "",
         }
+        values.update(initial_values or {})
         self.entries = {}
         form = ttk.Frame(self, padding=14)
         form.pack(fill="both", expand=True)
@@ -94,7 +101,13 @@ class PersonDialog(tk.Toplevel):
         self.bind("<Escape>", lambda _event: self.destroy())
         self.transient(parent)
         self.grab_set()
-        self.geometry("740x760" if self.allow_relationships else "520x360")
+        if self.allow_relationships:
+            # so hoch wie der Inhalt, höchstens so hoch wie der Bildschirm
+            self.update_idletasks()
+            height = min(self.winfo_reqheight() + 10, self.winfo_screenheight() - 80)
+            self.geometry(f"740x{height}+{max(0, (self.winfo_screenwidth() - 740) // 2)}+10")
+        else:
+            self.geometry("520x360")
         self.minsize(520, 360)
         self.entries["Vorname"].focus_set()
         self.wait_window()
@@ -104,8 +117,21 @@ class PersonDialog(tk.Toplevel):
         relations.grid(row=row, column=0, columnspan=2, sticky="ew", pady=(8, 0))
         relations.columnconfigure(0, weight=1)
 
+        parent_frame = ttk.LabelFrame(relations, text="Eltern", padding=6)
+        parent_frame.grid(row=0, column=0, sticky="ew", pady=(0, 8))
+        parent_frame.columnconfigure(1, weight=1)
+        self.parent_combos = []
+        for index, label in enumerate(("Vater", "Mutter")):
+            ttk.Label(parent_frame, text=label).grid(row=index, column=0, sticky="w", padx=(0, 6), pady=2)
+            combo = ttk.Combobox(parent_frame, state="readonly", width=38)
+            combo.grid(row=index, column=1, sticky="ew", pady=2)
+            combo.bind("<<ComboboxSelected>>", lambda _event, which=index: self._choose_parent(which))
+            ttk.Button(parent_frame, text="Neue Person…",
+                       command=lambda which=index: self._create_parent(which)).grid(row=index, column=2, padx=(6, 0), pady=2)
+            self.parent_combos.append(combo)
+
         partner_frame = ttk.LabelFrame(relations, text="Partner hinzufügen", padding=6)
-        partner_frame.grid(row=0, column=0, sticky="ew")
+        partner_frame.grid(row=1, column=0, sticky="ew")
         partner_frame.columnconfigure(0, weight=1)
         self.partner_combo = ttk.Combobox(partner_frame, state="readonly", width=38)
         self.partner_combo.grid(row=0, column=0, sticky="ew", padx=(0, 6))
@@ -121,7 +147,7 @@ class PersonDialog(tk.Toplevel):
         ttk.Button(partner_frame, text="Beziehung löschen", command=self._remove_selected_partner).grid(row=2, column=0, sticky="w", pady=(4, 0))
 
         marriage_frame = ttk.LabelFrame(relations, text="Hochzeitsdatum", padding=6)
-        marriage_frame.grid(row=1, column=0, sticky="ew", pady=(8, 0))
+        marriage_frame.grid(row=2, column=0, sticky="ew", pady=(8, 0))
         marriage_frame.columnconfigure(1, weight=1)
         self.marriage_partner_combo = ttk.Combobox(marriage_frame, state="readonly", width=34)
         self.marriage_partner_combo.grid(row=0, column=0, columnspan=3, sticky="ew", pady=(0, 4))
@@ -144,7 +170,7 @@ class PersonDialog(tk.Toplevel):
         self.marriage_summary.grid(row=3, column=0, columnspan=3, sticky="w", pady=(4, 0))
 
         child_frame = ttk.LabelFrame(relations, text="Kind hinzufügen", padding=6)
-        child_frame.grid(row=2, column=0, sticky="ew", pady=(8, 0))
+        child_frame.grid(row=3, column=0, sticky="ew", pady=(8, 0))
         child_frame.columnconfigure(1, weight=1)
         ttk.Label(child_frame, text="Kind").grid(row=0, column=0, sticky="w", padx=(0, 6))
         self.child_combo = ttk.Combobox(child_frame, state="readonly", width=38)
@@ -156,7 +182,7 @@ class PersonDialog(tk.Toplevel):
         ttk.Button(child_frame, text="Neue Person…", command=lambda: self._create_related_person("child")).grid(row=2, column=2, sticky="e", pady=(6, 0))
         child_list_frame = ttk.Frame(child_frame)
         child_list_frame.grid(row=3, column=0, columnspan=4, sticky="ew", pady=(5, 0))
-        self.child_list = tk.Listbox(child_list_frame, height=5, exportselection=False)
+        self.child_list = tk.Listbox(child_list_frame, height=4, exportselection=False)
         child_scroll = ttk.Scrollbar(child_list_frame, orient="vertical", command=self.child_list.yview)
         self.child_list.configure(yscrollcommand=child_scroll.set)
         self.child_list.pack(side="left", fill="x", expand=True)
@@ -169,7 +195,10 @@ class PersonDialog(tk.Toplevel):
         self.choice_refs = {}
         labels = []
         if self.document:
-            for candidate in self.document.persons:
+            # nach Nachname, dann Vorname; Umlaute wie im Telefonbuch (ä = ae), ohne Nachnamen ans Ende
+            people = sorted(self.document.persons, key=lambda candidate: (
+                not candidate.name_parts[1], _fold(candidate.name_parts[1]), _fold(candidate.name_parts[0])))
+            for candidate in people:
                 if self.person and candidate.xref == self.person.xref:
                     continue
                 label = f"{candidate.name} [{candidate.xref}]"
@@ -185,9 +214,26 @@ class PersonDialog(tk.Toplevel):
             self.choice_refs[label] = token
         self.partner_combo.configure(values=labels)
         self.child_combo.configure(values=labels)
+        for combo, current in zip(self.parent_combos, self.parents):
+            combo.configure(values=[self.NO_PARENT] + labels)
+            combo.set(self.choice_names.get(current, self.NO_PARENT) if current else self.NO_PARENT)
         self._refresh_parent_choices()
         self._refresh_marriage_choices()
         self._update_relationship_summaries()
+
+    NO_PARENT = "(nicht eingetragen)"
+
+    def _choose_parent(self, which):
+        self.parents[which] = self.choice_refs.get(self.parent_combos[which].get())
+
+    def _create_parent(self, which):
+        dialog = PersonDialog(self, "Neue Person", allow_relationships=False,
+                              initial_values={"Geschlecht (M/F)": "M" if which == 0 else "F"})
+        if dialog.result is None:
+            return
+        self.new_people.append(dialog.result)
+        self.parents[which] = f"new:{len(self.new_people) - 1}"
+        self._refresh_relationship_choices()
 
     def _refresh_marriage_choices(self):
         tokens = []
@@ -344,9 +390,9 @@ class PersonDialog(tk.Toplevel):
             )
             if has_children and not messagebox.askyesno(
                 "Beziehung entfernen",
-                "Diese Person ist auch als Elternteil der eingetragenen Kinder verknüpft. "
-                "Beim Entfernen bleibt die ausgewählte Person als Elternteil eingetragen; "
-                "die andere Elternverknüpfung wird entfernt. Fortfahren?",
+                "Die beiden haben gemeinsame Kinder. Beim Löschen der Beziehung bleiben beide als "
+                "Vater und Mutter der Kinder eingetragen; nur die Partnerschaft und die Angaben zur "
+                "Hochzeit fallen weg. Fortfahren?",
                 parent=self,
             ):
                 return
@@ -414,6 +460,7 @@ class PersonDialog(tk.Toplevel):
             "removed_children": list(self.removed_children),
             "marriage_dates": dict(self.marriage_dates),
             "marriage_places": dict(self.marriage_places),
+            "parents": None if tuple(self.parents) == tuple(self.initial_parents) else tuple(self.parents),
         }
         self.destroy()
 
@@ -520,8 +567,12 @@ class ExportDialog(tk.Toplevel):
             ("people", "Liste aller Personen", True),
             ("issues", f"Prüfliste ({app.check_category.get()})", True),
             ("statistics", "Statistik", True),
+            ("book", "Familienbuch (mehrere Kapitel als ein Dokument)", True),
         )
-        preferred = ("person", "ancestors", "descendants", "relation", "birthdays", "issues", "statistics")[app.views.index(app.views.select())]
+        tab_kinds = {"Familienansicht": "person", "Vorfahren horizontal": "ancestors", "Fächer": "ancestors",
+                     "Nachfahren": "descendants", "Beziehung": "relation", "Geburtstage": "birthdays",
+                     "Statistik": "statistics", "Prüfung": "issues"}
+        preferred = tab_kinds.get(app.views.tab(app.views.select(), "text"), "people")
         available = [key for key, _text, enabled in choices if enabled]
         self.kind = tk.StringVar(value=preferred if preferred in available else "people")
         self.hide_living = tk.BooleanVar(value=False)
@@ -542,6 +593,8 @@ class ExportDialog(tk.Toplevel):
             options, textvariable=self.generations, width=3, state="readonly"
         )
         self.generation_box.pack(side="left", padx=6)
+        self.options_row = options
+        self._build_book_options(frame, person)
         self.living_check = ttk.Checkbutton(
             frame, text="Lebende Personen ausblenden (zum Weitergeben)", variable=self.hide_living
         )
@@ -557,14 +610,113 @@ class ExportDialog(tk.Toplevel):
         self.csv_button = ttk.Button(buttons, text="Für Excel speichern…", command=self._save_csv)
         self.csv_button.pack(side="right", padx=8)
         ttk.Button(buttons, text="Als Seite speichern…", command=self._save_html).pack(side="right")
-        ttk.Button(buttons, text="Drucken…", command=self._print).pack(side="right", padx=8)
+        self.pdf_button = ttk.Button(buttons, text="Als PDF speichern…", command=self._save_pdf)
+        self.pdf_button.pack(side="right", padx=8)
+        ttk.Button(buttons, text="Drucken…", command=self._print).pack(side="right")
         self.bind("<Escape>", lambda _event: self.destroy())
         self._update_controls()
         self.transient(app.root)
         self.grab_set()
 
+    def _build_book_options(self, parent, person):
+        self.book_frame = box = ttk.LabelFrame(parent, text="Familienbuch", padding=10)
+        self.book_scope = tk.StringVar(value=familybook.ANCESTORS if person else familybook.EVERYONE)
+        self.book_generations = tk.StringVar(value=familybook.ALL_GENERATIONS)
+        self.book_biographies = tk.BooleanVar(value=True)
+        self.book_oldest = tk.BooleanVar(value=False)
+        self.book_separate = tk.BooleanVar(value=False)
+        self.book_style = tk.StringVar(value=familybook.TEXT)
+        self.book_chapters = {key: tk.BooleanVar(value=key != "list") for key, _label in familybook.CHAPTERS}
+        name = person.given_first_name if person else ""
+        row = ttk.Frame(box)
+        row.pack(anchor="w")
+        for value, text in ((familybook.ANCESTORS, f"Vorfahren von {name}" if person else "Vorfahren"),
+                            (familybook.DESCENDANTS, f"Nachfahren von {name}" if person else "Nachfahren"),
+                            (familybook.EVERYONE, "Alle Personen")):
+            ttk.Radiobutton(row, text=text, value=value, variable=self.book_scope, command=self._book_scope_changed,
+                            state="normal" if person or value == familybook.EVERYONE else "disabled",
+                            ).pack(side="left", padx=(0, 12))
+        row = ttk.Frame(box)
+        row.pack(anchor="w", pady=(6, 0))
+        ttk.Label(row, text="Generationen:").pack(side="left")
+        self.book_generation_box = ttk.Combobox(row, textvariable=self.book_generations, width=5, state="readonly",
+                                                values=(familybook.ALL_GENERATIONS,) + familybook.ANCESTOR_GENERATIONS)
+        self.book_generation_box.pack(side="left", padx=(6, 16))
+        self.book_oldest_check = ttk.Checkbutton(row, text="Älteste Generation zuerst", variable=self.book_oldest)
+        self.book_oldest_check.pack(side="left")
+        row = ttk.Frame(box)
+        row.pack(anchor="w", pady=(6, 0))
+        ttk.Label(row, text="Darstellung:").pack(side="left")
+        for value, text in ((familybook.TEXT, "Fließtext (wie Deutsches Familienarchiv)"), (familybook.TABLES, "Tabellen")):
+            ttk.Radiobutton(row, text=text, value=value, variable=self.book_style,
+                            command=self._book_style_changed).pack(side="left", padx=(6, 6))
+        grid = ttk.Frame(box)
+        grid.pack(anchor="w", fill="x", pady=(8, 0))
+        exporter = Exporter(self.app.document, date.today())
+        self.book_title = ttk.Entry(grid, width=44)
+        self.book_title.insert(0, familybook.default_title(exporter, person.xref if person else None))
+        self.book_author = ttk.Entry(grid, width=44)
+        for line, (label, entry) in enumerate((("Titel:", self.book_title), ("Verfasser:", self.book_author))):
+            ttk.Label(grid, text=label).grid(row=line, column=0, sticky="w", pady=1)
+            entry.grid(row=line, column=1, sticky="w", padx=(6, 0), pady=1)
+        ttk.Label(box, text="Kapitel:").pack(anchor="w", pady=(8, 0))
+        chapters = ttk.Frame(box)
+        chapters.pack(anchor="w")
+        self.book_chapter_checks = {}
+        for index, (key, label) in enumerate(familybook.CHAPTERS):
+            check = ttk.Checkbutton(chapters, text=label, variable=self.book_chapters[key])
+            check.grid(row=index // 2, column=index % 2, sticky="w", padx=(0, 16))
+            self.book_chapter_checks[key] = check
+        ttk.Checkbutton(box, text="Biografien aufnehmen", variable=self.book_biographies).pack(anchor="w", pady=(6, 0))
+        self.book_separate_check = ttk.Checkbutton(box, text="Jede Person auf einer eigenen Seite", variable=self.book_separate)
+        self.book_separate_check.pack(anchor="w", pady=(6, 0))
+        self._book_scope_changed()
+        self._book_style_changed(initial=True)
+
+    def _book_style_changed(self, initial=False):
+        text = self.book_style.get() == familybook.TEXT
+        labels = {"list": "Übersichtstabelle nach Generationen" if text else "Ahnen- bzw. Nachfahrenliste",
+                  "people": "Ahnenliste bzw. Nachkommen (Fließtext)" if text else "Personenblätter"}
+        for key, label in labels.items():
+            self.book_chapter_checks[key].config(text=label)
+        if not initial:
+            # Im Fließtext ist die Liste schon enthalten; die Tabelle wäre doppelt.
+            self.book_chapters["list"].set(not text)
+        self.book_separate_check.config(state="disabled" if text else "normal")
+
+    def _book_scope_changed(self):
+        scope = self.book_scope.get()
+        everyone = scope == familybook.EVERYONE
+        values = familybook.ANCESTOR_GENERATIONS if scope == familybook.ANCESTORS else self.app.DESCENDANT_GENERATIONS
+        self.book_generation_box.config(state="disabled" if everyone else "readonly",
+                                        values=(familybook.ALL_GENERATIONS,) + tuple(values))
+        self.book_oldest_check.config(state="disabled" if everyone else "normal")
+        # Vorfahren beginnen üblich bei der Person, Nachfahren beim Stammvater: beides ist die naheliegende Wahl.
+        self.book_oldest.set(scope == familybook.DESCENDANTS)
+        for key in familybook.NEEDS_ROOT:
+            self.book_chapter_checks[key].config(state="disabled" if everyone else "normal")
+
+    def _book_options(self):
+        return familybook.BookOptions(
+            scope=self.book_scope.get(),
+            generations=None if self.book_generations.get() == familybook.ALL_GENERATIONS else int(self.book_generations.get()),
+            biographies=self.book_biographies.get(),
+            oldest_first=self.book_oldest.get(),
+            title=self.book_title.get().strip() or "Familienbuch",
+            author=self.book_author.get().strip(),
+            chapters={key for key, chosen in self.book_chapters.items() if chosen.get()},
+            separate_pages=self.book_separate.get() and self.book_style.get() == familybook.TABLES,
+            style=self.book_style.get(),
+        )
+
     def _update_controls(self):
         kind = self.kind.get()
+        if kind == "book":
+            self.options_row.pack_forget()
+            self.book_frame.pack(anchor="w", fill="x", pady=(12, 0), before=self.living_check)
+        else:
+            self.book_frame.pack_forget()
+            self.options_row.pack(anchor="w", pady=(12, 0), before=self.living_check)
         self.csv_button.config(state="normal" if kind in self.LISTS else "disabled")
         descendants = kind == "descendants"
         self.generation_box.config(
@@ -592,6 +744,9 @@ class ExportDialog(tk.Toplevel):
 
     def _page(self, print_now=False):
         exporter, kind = self._exporter(), self.kind.get()
+        if kind == "book":
+            options = self._book_options()
+            return options.title, familybook.family_book(exporter, self.app.selected_xref, options, print_now)
         if kind == "person":
             title, body = exporter.person_page(self.app.selected_xref)
         elif kind == "ancestors":
@@ -618,6 +773,62 @@ class ExportDialog(tk.Toplevel):
             return
         if not opened:
             messagebox.showerror("Drucken nicht möglich", "Windows konnte keinen Browser öffnen.", parent=self)
+
+    def _save_pdf(self):
+        """Die Seite über Edge als PDF, ohne Dateiname und Pfad in Kopf- und Fußzeile."""
+        browser = pdfprint.find_browser()
+        if not browser:
+            messagebox.showerror("PDF nicht möglich", "Für PDF wird Microsoft Edge oder Google Chrome benötigt.", parent=self)
+            return
+        title, page = self._page()
+        path = filedialog.asksaveasfilename(
+            parent=self, title="Als PDF speichern",
+            initialfile=re.sub(r'[<>:"/\\|?*\s]+', " ", title).strip() + ".pdf",
+            defaultextension=".pdf", filetypes=[("PDF-Dokument", "*.pdf")],
+        )
+        if not path:
+            return
+        try:
+            source = self.app.print_file()
+            source.write_text(page, encoding="utf-8", errors="replace")
+        except OSError as error:
+            messagebox.showerror("PDF nicht möglich", str(error), parent=self)
+            return
+        result = {}
+
+        def work():
+            try:
+                pdfprint.html_to_pdf(source, path, browser)
+            except OSError as error:
+                result["error"] = error
+
+        worker = threading.Thread(target=work, daemon=True)
+        worker.start()
+        self.pdf_button.config(state="disabled", text="PDF wird erstellt…")
+        self.config(cursor="watch")
+
+        # Über das Hauptfenster warten: der Dialog darf in der Zwischenzeit geschlossen werden.
+        root = self.app.root
+
+        def wait():
+            if worker.is_alive():
+                root.after(200, wait)
+                return
+            if not self.winfo_exists():
+                if "error" in result:
+                    messagebox.showerror("PDF nicht möglich", str(result["error"]), parent=root)
+                return
+            self.pdf_button.config(state="normal", text="Als PDF speichern…")
+            self.config(cursor="")
+            if "error" in result:
+                messagebox.showerror("PDF nicht möglich", str(result["error"]), parent=self)
+            elif messagebox.askyesno("PDF gespeichert", f"Gespeichert unter:\n{path}\n\nJetzt öffnen?", parent=self):
+                try:
+                    os.startfile(path)
+                except OSError as error:
+                    messagebox.showerror("Öffnen nicht möglich", str(error), parent=self)
+
+        root.after(200, wait)
 
     def _save_html(self):
         title, page = self._page()
@@ -2121,6 +2332,7 @@ class FamilyTreeApp:
             used_tokens.add(child)
             if other_parent:
                 used_tokens.add(other_parent)
+        used_tokens.update(token for token in dialog.relationships.get("parents") or () if token)
         for index, values in enumerate(dialog.new_people):
             token = f"new:{index}"
             if token in used_tokens:
@@ -2133,6 +2345,9 @@ class FamilyTreeApp:
             self.document.remove_partner(person.xref, partner)
         for child, family in dialog.relationships["removed_children"]:
             self.document.remove_child_link(person.xref, child, family)
+        if dialog.relationships.get("parents"):
+            father, mother = (resolve(token) if token else None for token in dialog.relationships["parents"])
+            self.document.set_parents(person.xref, father, mother)
         for partner in dialog.relationships["partners"]:
             self.document.add_partner(person.xref, resolve(partner))
         for child, other_parent in dialog.relationships["children"]:

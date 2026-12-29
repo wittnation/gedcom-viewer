@@ -38,11 +38,11 @@ def descendant_tree(document: GedcomDocument, ref: str, generations: int, limit:
         children = [x for x in dict.fromkeys(family.refs("CHIL")) if x in people]
         for spouse in spouses:
             others = [x for x in spouses if x != spouse]
-            families.setdefault(spouse, []).append((others, [x for x in children if x != spouse]))
+            families.setdefault(spouse, []).append((others, [x for x in children if x != spouse], family.is_couple))
 
     def children_of(parent):
         found: dict[str, list[str]] = {}
-        for others, children in families.get(parent, []):
+        for others, children, _couple in families.get(parent, []):
             for child in children:
                 known = found.setdefault(child, [])
                 known.extend(x for x in others if x not in known and x != child)
@@ -57,7 +57,8 @@ def descendant_tree(document: GedcomDocument, ref: str, generations: int, limit:
     while queue:
         node = queue.popleft()
         children = children_of(node.ref)
-        node.partners = list(dict.fromkeys(x for others, _children in families.get(node.ref, []) for x in others))
+        node.partners = list(dict.fromkeys(x for others, _children, couple in families.get(node.ref, []) if couple
+                                           for x in others))
         if node.ref in expanded:
             node.repeated = bool(children)
             continue
@@ -75,7 +76,7 @@ def descendant_tree(document: GedcomDocument, ref: str, generations: int, limit:
 
     everyone, waiting = {ref}, [ref]
     while waiting:
-        for _others, children in families.get(waiting.pop(), []):
+        for _others, children, _couple in families.get(waiting.pop(), []):
             for child in children:
                 if child not in everyone:
                     everyone.add(child)

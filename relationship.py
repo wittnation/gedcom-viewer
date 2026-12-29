@@ -27,7 +27,8 @@ class RelationshipFinder:
             spouses = self._known(family.refs("HUSB") + family.refs("WIFE"))
             children = self._known(family.refs("CHIL"))
             for spouse in spouses:
-                self._extend(self.partners, spouse, [ref for ref in spouses if ref != spouse])
+                if family.is_couple:
+                    self._extend(self.partners, spouse, [ref for ref in spouses if ref != spouse])
                 self._extend(self.children, spouse, [ref for ref in children if ref != spouse])
             for child in children:
                 self._extend(self.parents, child, [ref for ref in spouses if ref != child])

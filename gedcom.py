@@ -7,11 +7,15 @@ from decoding import decode_gedcom
 
 
 APP_NAME = "Gedcom Viewer"
-APP_VERSION = "1.2.0"
+APP_VERSION = "1.3.0"
 LINE_PATTERN = re.compile(r"^(\d+)\s+(?:(@[^@\s]+@)\s+)?([A-Za-z0-9_]+)(?:\s(.*))?$")
 # Bei Fließtext gehören führende Leerzeichen zum Inhalt (z. B. "CONC  in Berlin").
 TEXT_TAGS = {"CONC", "CONT", "NOTE", "TEXT"}
 POINTER_PATTERN = re.compile(r"^@[^@\s]+@$")
+# Eigene Markierung einer Familie: beide sind Eltern der Kinder, aber kein Paar (Beziehung gelöscht)
+NO_PARTNERS = "_NOPARTNER"
+# Angaben zu einer Ehe, die beim Löschen der Beziehung wegfallen
+MARRIAGE_TAGS = ("MARR", "MARB", "MARC", "MARL", "MARS", "ENGA", "DIV", "DIVF", "ANUL")
 SPACED_XREF_PATTERN = re.compile(r"^(0)\s+(@[^@]*\s[^@]*@)\s+([A-Za-z0-9_]+.*)$")
 SPACED_POINTER_PATTERN = re.compile(r"^@[^@#\s][^@]*\s[^@]*@$|^@\s+[^@#\s]+\s*@$")
 GLUED_LEVEL_PATTERN = re.compile(r"^(\d)([A-Z_][A-Z0-9_]{2,}(?:\s.*)?)$")
@@ -291,6 +295,11 @@ class Family:
 
     def refs(self, tag: str) -> list[str]:
         return [line.value for line in self.record.all(tag) if line.value]
+
+    @property
+    def is_couple(self) -> bool:
+        """False, wenn die Beziehung der beiden gelöscht wurde und sie nur noch gemeinsame Eltern sind."""
+        return self.record.first(NO_PARTNERS) is None
 
 
 class GedcomDocument:
@@ -602,7 +611,7 @@ class GedcomDocument:
     def partners_of(self, xref: str) -> list[str]:
         partners: list[str] = []
         for family in self.families:
-            if xref in family.refs("HUSB") + family.refs("WIFE"):
+            if family.is_couple and xref in family.refs("HUSB") + family.refs("WIFE"):
                 partners.extend(family.refs("HUSB") + family.refs("WIFE"))
         return [ref for ref in dict.fromkeys(partners) if ref != xref]
 
@@ -731,6 +740,7 @@ class GedcomDocument:
             missing_role = next((role for role in roles if not family.refs(role)), None)
             if missing_role:
                 self._add_ref(family.record, missing_role, partner_xref)
+        family.record.children = [line for line in family.record.children if line.tag != NO_PARTNERS]
         self._add_ref(person.record, "FAMS", family.xref)
         self._add_ref(partner.record, "FAMS", family.xref)
 
@@ -766,6 +776,79 @@ class GedcomDocument:
         self._add_ref(family.record, "CHIL", child_xref)
         self._add_ref(child.record, "FAMC", family.xref)
 
+    def birth_parents(self, xref: str) -> tuple[str | None, str | None]:
+        """Vater und Mutter aus der ersten Familie, in der die Person als Kind steht."""
+        person = self.person(xref)
+        famc = person.record.first("FAMC") if person else None
+        family = self.family(famc.value) if famc else None
+        if family is None:
+            family = next((item for item in self.families if xref in item.refs("CHIL")), None)
+        if family is None:
+            return None, None
+        return (family.refs("HUSB") or [None])[0], (family.refs("WIFE") or [None])[0]
+
+    def set_parents(self, child_xref: str, father_xref: str | None, mother_xref: str | None) -> None:
+        """Setzt Vater und Mutter. Die Person wechselt dazu in die Familie genau dieser Eltern (neu angelegt,
+        wenn es sie nicht gibt); weitere Kindschaften, etwa eine Adoption, bleiben unberührt."""
+        child = self.person(child_xref)
+        if child is None:
+            raise ValueError("Die Person ist nicht vorhanden.")
+        if (father_xref, mother_xref) == self.birth_parents(child_xref):
+            return
+        for parent, role in ((father_xref, "Vater"), (mother_xref, "Mutter")):
+            if parent is None:
+                continue
+            if parent == child_xref:
+                raise ValueError(f"Eine Person kann nicht ihr eigener {role} sein.")
+            if self.person(parent) is None:
+                raise ValueError(f"Der {role} ist nicht vorhanden." if role == "Vater" else "Die Mutter ist nicht vorhanden.")
+            if parent in self._descendants(child_xref):
+                raise ValueError(f"{self.person(parent).given_first_name} ist ein Nachkomme dieser Person "
+                                 f"und kann nicht {'ihr Vater' if role == 'Vater' else 'ihre Mutter'} sein.")
+        if father_xref and father_xref == mother_xref:
+            raise ValueError("Vater und Mutter müssen verschiedene Personen sein.")
+        # aus der bisherigen Geburtsfamilie lösen
+        famc = child.record.first("FAMC")
+        old = self.family(famc.value) if famc else next((f for f in self.families if child_xref in f.refs("CHIL")), None)
+        if old is not None:
+            old.record.children = [line for line in old.record.children
+                                   if not (line.tag == "CHIL" and line.value == child_xref)]
+            self._remove_ref(child.record, "FAMC", old.xref)
+            # Bleibt nur das Paar ohne jede Angabe (keine Hochzeit, keine Kinder), war es nur als Eltern eingetragen.
+            empty = all(line.tag in ("HUSB", "WIFE") for line in old.record.children)
+            if not old.refs("CHIL") and (len(old.refs("HUSB") + old.refs("WIFE")) < 2 or empty):
+                self._remove_family(old)
+        wanted = {ref for ref in (father_xref, mother_xref) if ref}
+        if not wanted:
+            return
+        family = next((item for item in self.families if set(item.refs("HUSB") + item.refs("WIFE")) == wanted), None)
+        if family is None:
+            family = self._new_family()
+            for ref, role in ((father_xref, "HUSB"), (mother_xref, "WIFE")):
+                if ref:
+                    self._add_ref(family.record, role, ref)
+                    self._add_ref(self.person(ref).record, "FAMS", family.xref)
+        self._add_ref(family.record, "CHIL", child_xref)
+        # die Geburtsfamilie steht als erste FAMC
+        child.record.children = [line for line in child.record.children
+                                 if not (line.tag == "FAMC" and line.value == family.xref)]
+        position = next((index for index, line in enumerate(child.record.children) if line.tag == "FAMC"),
+                        len(child.record.children))
+        child.record.children.insert(position, GedcomLine(child.record.level + 1, "FAMC", family.xref))
+
+    def _descendants(self, xref: str) -> set[str]:
+        children: dict[str, list[str]] = {}
+        for family in self.families:
+            for parent in family.refs("HUSB") + family.refs("WIFE"):
+                children.setdefault(parent, []).extend(family.refs("CHIL"))
+        found, waiting = set(), [xref]
+        while waiting:
+            for child in children.get(waiting.pop(), []):
+                if child not in found:
+                    found.add(child)
+                    waiting.append(child)
+        return found
+
     def remove_partner(self, person_xref: str, partner_xref: str) -> None:
         person = self.person(person_xref)
         partner = self.person(partner_xref)
@@ -777,13 +860,19 @@ class GedcomDocument:
             and partner_xref in family.refs("HUSB") + family.refs("WIFE")
         ]
         for family in families:
+            if family.refs("CHIL"):
+                # Gemeinsame Kinder behalten Vater und Mutter; nur die Partnerschaft und die Ehe fallen weg.
+                family.record.children = [line for line in family.record.children if line.tag not in MARRIAGE_TAGS]
+                if family.is_couple:
+                    family.record.children.append(GedcomLine(family.record.level + 1, NO_PARTNERS, "Y"))
+                continue
             family.record.children = [
                 line for line in family.record.children
                 if not (line.tag in ("HUSB", "WIFE") and line.value == partner_xref)
             ]
             self._remove_ref(partner.record, "FAMS", family.xref)
             spouses = family.refs("HUSB") + family.refs("WIFE")
-            if not family.refs("CHIL") and len(spouses) < 2:
+            if len(spouses) < 2:
                 self._remove_family(family)
 
     def remove_child_link(self, parent_xref: str, child_xref: str, family_xref: str) -> None:

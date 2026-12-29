@@ -335,7 +335,23 @@ class GedcomDocumentTests(unittest.TestCase):
         self.assertIsNotNone(document.person("@I2@"))
         self.assertEqual(document.partners_of("@I1@"), [])
         self.assertEqual(document.children_of("@I1@"), [child.xref])
-        self.assertEqual(document.parents_of(child.xref), ["@I1@"])
+        self.assertCountEqual(document.parents_of(child.xref), ["@I1@", "@I2@"], "beide bleiben Eltern")
+        self.assertEqual(document.partners_of("@I2@"), [])
+        family = next(item for item in document.families if child.xref in item.refs("CHIL"))
+        self.assertFalse(family.is_couple)
+        self.assertIsNone(family.record.first("MARR"))
+        # erneut als Partner hinzufügen hebt die Markierung auf
+        document.add_partner("@I1@", "@I2@")
+        self.assertEqual(document.partners_of("@I1@"), ["@I2@"])
+        self.assertTrue(family.is_couple)
+
+    def test_removing_partner_without_children_removes_family(self):
+        document = GedcomDocument.parse(SAMPLE)
+        other = document.create_person("Max", "Neu", "M")
+        document.add_partner("@I1@", other.xref)
+        before = len(document.families)
+        document.remove_partner("@I1@", other.xref)
+        self.assertEqual(len(document.families), before - 1)
 
     def test_rejects_malformed_level_sequence(self):
         with self.assertRaises(ValueError):
