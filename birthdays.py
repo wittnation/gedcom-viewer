@@ -23,7 +23,7 @@ GEDCOM_DATE = re.compile(
     re.IGNORECASE,
 )
 NUMERIC_DATE = re.compile(r"^(\d{1,2})\.(\d{1,2})\.(\d{3,4})?$")
-# Ab diesem Alter gilt eine Person auch ohne Sterbeeintrag als vermutlich verstorben.
+# Ab diesem Alter gilt eine Person auch ohne Sterbeeintrag als verstorben (angezeigt: „verstorben“).
 MAX_AGE = 110
 
 
@@ -77,7 +77,7 @@ def collect_birthdays(
             death_year = _single_year(person.event_value("DEAT", "DATE"))
             age_text = f"† {death_year}" if death_year else "†"
         elif presumed_dead:
-            age_text = "vermutlich verstorben"
+            age_text = "verstorben"
         else:
             age_text = _age_text(month, day, year, today)
         birthdays.append(Birthday(

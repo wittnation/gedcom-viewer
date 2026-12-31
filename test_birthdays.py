@@ -52,7 +52,7 @@ class BirthdayTests(unittest.TestCase):
             ("Alt", "4 MAY 1916", None), ("Lebt", "5 MAY 1917", None), ("Altungenau", "ABT 1850", None),
         )
         items, undated = collect_birthdays(people, TODAY)
-        self.assertEqual(["† 1975", "†", "†", "vermutlich verstorben", "wurde 109"], [item.age_text for item in items])
+        self.assertEqual(["† 1975", "†", "†", "verstorben", "wurde 109"], [item.age_text for item in items])
         self.assertEqual([True, True, True, True, False], [item.deceased for item in items])
         self.assertEqual(1, undated)
         items, undated = collect_birthdays(people, TODAY, include_deceased=False)
