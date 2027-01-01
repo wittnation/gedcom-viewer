@@ -79,18 +79,22 @@ jobs:
           {
             echo "Die Programmdatei enthält Python $(cat /tmp/pyver), Tcl/Tk 8.6 und Bibliotheken aus Ubuntu 22.04."
             echo "Deren Lizenzen:"
-            packages=$(for lib in $(/tmp/build/bin/pyi-archive_viewer -l dist/gedcom-viewer 2>/dev/null \
-                         | grep -o '[^ /]*\.so[.0-9]*' | sort -u); do
+            packages=$(for lib in $(/tmp/build/bin/pyi-archive_viewer -l dist/gedcom-viewer \
+                         | grep -o "'lib[A-Za-z0-9_+.-]*\.so[.0-9]*'" | tr -d "'" | sort -u); do
                          path=$(ldconfig -p | grep -F "$lib " | head -n1 | sed 's/.*=> //')
-                         [ -n "$path" ] && dpkg -S "$(readlink -f "$path")" 2>/dev/null | cut -d: -f1
+                         [ -n "$path" ] || continue
+                         { dpkg -S "$path" || dpkg -S "$(readlink -f "$path")"; } 2>/dev/null | head -n1 | cut -d: -f1
                        done | sort -u)
+            echo "$packages" | tr '\n' ' ' >&2
             for pkg in libpython3.10-stdlib libpython3.10-minimal python3-tk tk8.6 tcl8.6 $packages; do
               file=/usr/share/doc/$pkg/copyright
               [ -f "$file" ] || continue
               echo; echo "===== $pkg ====="; echo; cat "$file"
             done
           } > "$folder/LIZENZEN-Dritter.txt"
-          grep -c "^=====" "$folder/LIZENZEN-Dritter.txt"
+          found=$(grep -c "^===== " "$folder/LIZENZEN-Dritter.txt")
+          echo "Lizenzabschnitte: $found"
+          test "$found" -ge 20
           tar -czf "$folder.tar.gz" "$folder"
           sha256sum "$folder.tar.gz" | tee "$folder.tar.gz.sha256"
           echo "PACKAGE=$folder.tar.gz" >> "$GITHUB_ENV"
