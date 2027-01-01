@@ -17,6 +17,7 @@ from descendants import arrange, descendant_tree, node_notes, tree_summary
 from export import Exporter, csv_text, html_page, list_body
 import familybook
 import pdfprint
+from system import UI_FONT, WINDOWS, bind_wheel, open_path, wheel_up
 import wordexport
 from fan import MAX_GENERATIONS, MIN_GENERATIONS, layout as fan_layout, svg as fan_svg
 from gedcom import APP_NAME, APP_VERSION, EditableNote, GedcomDocument, find_web_links, new_document
@@ -795,7 +796,8 @@ class ExportDialog(tk.Toplevel):
     def _save_word(self):
         """Die Seite über Microsoft Word als .docx, zum Weiterbearbeiten."""
         if not wordexport.find_word():
-            messagebox.showerror("Word nicht möglich", "Dafür muss Microsoft Word installiert sein.", parent=self)
+            messagebox.showerror("Word nicht möglich", "Dafür muss Microsoft Word installiert sein." if WINDOWS else
+                                 "Als Word speichern gibt es nur unter Windows mit Microsoft Word.", parent=self)
             return
         self._save_converted(self.word_button, "Word", ".docx", "Word-Dokument", wordexport.html_to_docx)
 
@@ -841,7 +843,7 @@ class ExportDialog(tk.Toplevel):
                 messagebox.showerror(failed, str(result["error"]), parent=self)
             elif messagebox.askyesno(f"{label} gespeichert", f"Gespeichert unter:\n{path}\n\nJetzt öffnen?", parent=self):
                 try:
-                    os.startfile(path)
+                    open_path(path)
                 except OSError as error:
                     messagebox.showerror("Öffnen nicht möglich", str(error), parent=self)
 
@@ -955,7 +957,11 @@ class FamilyTreeApp:
     def __init__(self, root):
         self.root = root
         try:
-            root.iconbitmap(default=str(Path(__file__).with_name("symbol.ico")))
+            if WINDOWS:
+                root.iconbitmap(default=str(Path(__file__).with_name("symbol.ico")))
+            else:
+                self.icon = tk.PhotoImage(file=str(Path(__file__).with_name("symbol.png")))
+                root.iconphoto(True, self.icon)
         except tk.TclError:
             pass  # Ohne Symboldatei startet das Programm mit dem Standardsymbol.
         self.document = new_document()
@@ -980,8 +986,8 @@ class FamilyTreeApp:
         self.root.title(APP_NAME)
         self.root.geometry("1100x720")
         self.root.minsize(800, 550)
-        self.card_name_font = tkfont.Font(family="Segoe UI", size=10, weight="bold")
-        self.card_info_font = tkfont.Font(family="Segoe UI", size=8)
+        self.card_name_font = tkfont.Font(family=UI_FONT, size=10, weight="bold")
+        self.card_info_font = tkfont.Font(family=UI_FONT, size=8)
         menu = tk.Menu(self.root)
         file_menu = tk.Menu(menu, tearoff=False)
         file_menu.add_command(label="Neu", command=self._new)
@@ -1134,14 +1140,14 @@ class FamilyTreeApp:
 
     def _bind_wheel(self, canvas):
         """Mausrad blättert hoch und runter, mit gedrückter Umschalttaste nach links und rechts."""
-        canvas.bind("<MouseWheel>", lambda event: self._scroll_wheel(canvas, event))
-        canvas.bind("<Shift-MouseWheel>", lambda event: self._scroll_wheel(canvas, event, sideways=True))
+        bind_wheel(canvas, lambda event: self._scroll_wheel(canvas, event))
+        bind_wheel(canvas, lambda event: self._scroll_wheel(canvas, event, sideways=True), "Shift-")
 
     @staticmethod
     def _scroll_wheel(canvas, event, sideways=False):
         view, scroll = (canvas.xview, canvas.xview_scroll) if sideways else (canvas.yview, canvas.yview_scroll)
         if view() != (0.0, 1.0):
-            scroll(-1 if event.delta > 0 else 1, "units")
+            scroll(-1 if wheel_up(event) else 1, "units")
 
     def _build_descendant_tab(self, views):
         tab = self.descendant_tab = ttk.Frame(views, padding=6)
@@ -1176,7 +1182,7 @@ class FamilyTreeApp:
             canvas.configure(scrollregion=(0, 0, 700, 300))
             canvas.create_text(
                 350, 145, text="Wähle links eine Person aus, um ihre Nachfahren anzuzeigen.",
-                fill="#596579", font=("Segoe UI", 12),
+                fill="#596579", font=(UI_FONT, 12),
             )
             return
         self.descendant_note.config(text=tree_summary(tree))
@@ -1352,7 +1358,7 @@ class FamilyTreeApp:
                  "Mausrad oder + und − zoomen, mit gedrückter Maustaste verschieben.",
         ).grid(row=3, column=0, columnspan=2, sticky="w", pady=(6, 0))
         canvas.bind("<Configure>", lambda _event: self._refresh_fan())
-        canvas.bind("<MouseWheel>", self._fan_wheel)
+        bind_wheel(canvas, self._fan_wheel)
         canvas.bind("<ButtonPress-1>", self._fan_press)
         canvas.bind("<B1-Motion>", self._fan_motion)
         canvas.bind("<ButtonRelease-1>", self._fan_release)
@@ -1399,7 +1405,7 @@ class FamilyTreeApp:
         self.fan_canvas.yview_moveto(0)
 
     def _fan_wheel(self, event):
-        self._zoom_fan(self.FAN_ZOOM_STEP if event.delta > 0 else 1 / self.FAN_ZOOM_STEP, event.x, event.y)
+        self._zoom_fan(self.FAN_ZOOM_STEP if wheel_up(event) else 1 / self.FAN_ZOOM_STEP, event.x, event.y)
 
     def _fan_press(self, event):
         self.fan_drag = (event.x, event.y, False)
@@ -1443,15 +1449,15 @@ class FamilyTreeApp:
         if person is None:
             self.fan_info.config(text="")
             canvas.create_text(width / 2, height / 2, text="Wähle links eine Person aus, um ihren Ahnenfächer anzuzeigen.",
-                               fill="#596579", font=("Segoe UI", 12))
+                               fill="#596579", font=(UI_FONT, 12))
             return
         radius = max(60, min(width / 2 - 12 * self.fan_zoom, height - 24 * self.fan_zoom))
         cx, cy = width / 2, (height + radius) / 2
         generations = self._fan_generations()
         # Die Schrift wächst langsamer als der Fächer: hineinzoomen zeigt mehr von langen Namen
         size = max(7, min(22, round((8 if generations > 6 else 9) * self.fan_zoom ** 0.5)))
-        font = tkfont.Font(family="Segoe UI", size=size)
-        bold = tkfont.Font(family="Segoe UI", size=size, weight="bold")
+        font = tkfont.Font(family=UI_FONT, size=size)
+        bold = tkfont.Font(family=UI_FONT, size=size, weight="bold")
         wedges = fan_layout(self.document, person.xref, generations, radius,
                             char_width=font.measure("n"), line_height=font.metrics("linespace"))
         step = font.metrics("linespace")
@@ -1540,7 +1546,7 @@ class FamilyTreeApp:
         detail.grid(row=1, column=2, columnspan=2, sticky="nsew")
         detail.columnconfigure(0, weight=1)
         detail.rowconfigure(3, weight=1)
-        self.place_title = ttk.Label(detail, font=("Segoe UI", 12, "bold"))
+        self.place_title = ttk.Label(detail, font=(UI_FONT, 12, "bold"))
         self.place_title.grid(row=0, column=0, sticky="w")
         self.place_info = ttk.Label(detail, foreground="#596579")
         self.place_info.grid(row=1, column=0, sticky="w")
@@ -1758,7 +1764,7 @@ class FamilyTreeApp:
             variable=self.birthday_deceased,
             command=self._update_birthdays,
         ).grid(row=1, column=0, sticky="w", pady=(6, 0))
-        self.birthday_title = ttk.Label(tab, font=("Segoe UI", 12, "bold"))
+        self.birthday_title = ttk.Label(tab, font=(UI_FONT, 12, "bold"))
         self.birthday_title.grid(row=2, column=0, sticky="w", pady=(6, 4))
         ttk.Style(self.root).configure(
             "Birthday.Treeview", rowheight=tkfont.nametofont("TkDefaultFont").metrics("linespace") + 8
@@ -1836,7 +1842,7 @@ class FamilyTreeApp:
             self.relation_labels.append(label)
         ttk.Button(controls, text="Tauschen", command=self._swap_relation).grid(row=0, column=2, sticky="ew", pady=2)
         ttk.Button(controls, text="Leeren", command=self._clear_relation).grid(row=1, column=2, sticky="ew", pady=2)
-        self.relation_title = ttk.Label(tab, font=("Segoe UI", 12, "bold"), justify="left")
+        self.relation_title = ttk.Label(tab, font=(UI_FONT, 12, "bold"), justify="left")
         self.relation_title.grid(row=1, column=0, columnspan=2, sticky="ew")
         self.relation_details = ttk.Label(tab, justify="left")
         self.relation_details.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(2, 6))
@@ -2053,7 +2059,7 @@ class FamilyTreeApp:
         person = self.document.person(self.selected_xref) if self.selected_xref else None
         if person is None:
             self.canvas.configure(scrollregion=(0, 0, 700, 300))
-            self.canvas.create_text(350, 145, text="Wähle eine Person aus, um ihre Familie anzuzeigen.", fill="#596579", font=("Segoe UI", 12))
+            self.canvas.create_text(350, 145, text="Wähle eine Person aus, um ihre Familie anzuzeigen.", fill="#596579", font=(UI_FONT, 12))
             return
 
         valid = {item.xref: item for item in self.document.persons}
@@ -2163,7 +2169,7 @@ class FamilyTreeApp:
                 350, 145,
                 text="Wähle links eine Person aus, um ihre Vorfahren anzuzeigen.",
                 fill="#596579",
-                font=("Segoe UI", 12),
+                font=(UI_FONT, 12),
             )
             return
 
@@ -2504,7 +2510,10 @@ class FamilyTreeApp:
         if not folder or not os.path.isdir(folder):
             messagebox.showinfo("Keine Sicherungen", "Für diese Datei gibt es noch keine Sicherungen.", parent=self.root)
             return
-        os.startfile(folder)
+        try:
+            open_path(folder)
+        except OSError as error:
+            messagebox.showerror("Öffnen nicht möglich", str(error), parent=self.root)
 
     def _changed(self, selected_xref):
         self.dirty = self.revision != self.saved_revision
@@ -2540,7 +2549,7 @@ class FamilyTreeApp:
             return
         path = filedialog.askopenfilename(
             title="GEDCOM-Datei öffnen",
-            filetypes=[("GEDCOM-Dateien", "*.ged *.gedcom"), ("Alle Dateien", "*.*")],
+            filetypes=[("GEDCOM-Dateien", "*.ged *.gedcom *.GED *.GEDCOM"), ("Alle Dateien", "*")],
         )
         if not path:
             return
@@ -2620,7 +2629,7 @@ class FamilyTreeApp:
         path = filedialog.asksaveasfilename(
             title="GEDCOM-Datei speichern",
             defaultextension=".ged",
-            filetypes=[("GEDCOM-Dateien", "*.ged"), ("Alle Dateien", "*.*")],
+            filetypes=[("GEDCOM-Dateien", "*.ged"), ("Alle Dateien", "*")],
         )
         if not path:
             return False

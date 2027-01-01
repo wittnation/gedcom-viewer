@@ -7,6 +7,8 @@ import os
 import tkinter as tk
 from tkinter import ttk
 
+from system import config_folder
+
 LIGHT, DARK_MODE, SYSTEM = "hell", "dunkel", "system"
 MODES = ((LIGHT, "Hell"), (DARK_MODE, "Dunkel"), (SYSTEM, "Wie Windows"))
 
@@ -108,6 +110,8 @@ def _style(root, dark: bool):
     style = ttk.Style(root)
     if _light_theme is None:
         _light_theme = style.theme_use()
+        if _light_theme == "default":  # Linux: das schlichte Tk-Grunddesign, clam sieht zeitgemäßer aus
+            _light_theme = "clam"
     if not dark:
         style.theme_use(_light_theme)
         return
@@ -211,8 +215,7 @@ def _title_bar(window, dark: bool):
 
 
 def settings_path() -> str:
-    base = os.environ.get("APPDATA") or os.path.expanduser("~")
-    return os.path.join(base, "Gedcom Viewer", "einstellungen.json")
+    return os.path.join(config_folder(), "Gedcom Viewer", "einstellungen.json")
 
 
 def load_mode() -> str:

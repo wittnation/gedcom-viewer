@@ -12,6 +12,10 @@ Beim ersten Start meldet Windows möglicherweise „Der Computer wurde durch Win
 
 Wer lieber den Quellcode verwendet, braucht Python 3.10 oder neuer und startet `start.bat` oder `app.pyw`. Die App verwendet nur Python-Standardbibliotheken.
 
+### Linux
+
+Unter Linux läuft der Quellcode: Python 3.10 oder neuer mit Tkinter installieren, z. B. unter Debian oder Ubuntu mit `sudo apt install python3 python3-tk`, dann den Quellcode herunterladen und `./start.sh` (oder `python3 app.pyw`) starten. „Als PDF speichern…“ braucht Chromium, Google Chrome oder Microsoft Edge; „Als Word speichern…“ gibt es nur unter Windows mit Microsoft Word.
+
 Zum Ausprobieren liegt `beispiel.ged` bei. Die Familie darin ist frei erfunden und enthält für den Reiter „Prüfung“ zwei absichtliche Fehler.
 
 Alle Daten bleiben auf dem eigenen Rechner. Die App überträgt nichts ins Internet; nur angeklickte Links öffnen sich im Browser.

@@ -8,7 +8,8 @@ from pdfprint import find_browser, html_to_pdf
 class FindBrowserTests(unittest.TestCase):
     def test_finds_edge_before_chrome(self):
         with tempfile.TemporaryDirectory() as root:
-            for relative in (r"Google\Chrome\Application\chrome.exe", r"Microsoft\Edge\Application\msedge.exe"):
+            for relative in (os.path.join("Google", "Chrome", "Application", "chrome.exe"),
+                             os.path.join("Microsoft", "Edge", "Application", "msedge.exe")):
                 path = os.path.join(root, relative)
                 os.makedirs(os.path.dirname(path))
                 open(path, "wb").close()
